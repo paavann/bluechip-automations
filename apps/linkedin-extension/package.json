@@ -1,0 +1,21 @@
+{
+  "name": "@bluechip-automations/linkedin-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/build.mjs --watch",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bluechip-automations/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@bluechip-automations/typescript-config": "workspace:*",
+    "@types/chrome": "^0.0.312",
+    "esbuild": "^0.25.1",
+    "typescript": "^5.8.3"
+  }
+}

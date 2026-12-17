@@ -1,0 +1,9 @@
+{
+  "extends": "@bluechip-automations/typescript-config/base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["chrome"],
+    "noEmit": true
+  },
+  "include": ["src"]
+}

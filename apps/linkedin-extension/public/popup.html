@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bluechip Resume Watcher</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="container">
+    <header class="header">
+      <div>
+        <h1>Resume Watcher</h1>
+        <p class="subtitle">Bluechip LinkedIn Intake</p>
+      </div>
+      <span id="statusBadge" class="badge badge-muted">Loading...</span>
+    </header>
+
+    <section id="alertBox" class="alert hidden"></section>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <span class="stat-label">Processed</span>
+        <strong id="processedCount">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Queued</span>
+        <strong id="queuedCount">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Backend</span>
+        <strong id="backendStatus">Checking</strong>
+      </div>
+    </section>
+
+    <section class="meta">
+      <div>Last scan: <span id="lastScanAt">Never</span></div>
+      <div>Last result: <span id="lastResult">Idle</span></div>
+    </section>
+
+    <section class="controls">
+      <label class="toggle-row">
+        <span>Auto-watch pinned tab</span>
+        <input id="enabledToggle" type="checkbox">
+      </label>
+
+      <label class="toggle-row">
+        <span>Unread threads only (safer)</span>
+        <input id="unreadOnlyToggle" type="checkbox">
+      </label>
+
+      <label class="field">
+        <span>Poll interval (minutes)</span>
+        <input id="pollIntervalInput" type="number" min="2" max="60">
+      </label>
+
+      <label class="field">
+        <span>Backend URL</span>
+        <input id="serverUrlInput" type="url" placeholder="http://localhost:3000">
+      </label>
+    </section>
+
+    <section class="actions">
+      <button id="scanNowBtn" class="btn btn-primary" type="button">Scan Now</button>
+      <button id="retryQueueBtn" class="btn btn-secondary" type="button">Retry Queued</button>
+      <button id="resumeBtn" class="btn btn-warning hidden" type="button">Resume Watcher</button>
+    </section>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

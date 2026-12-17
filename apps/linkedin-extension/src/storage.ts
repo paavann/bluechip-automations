@@ -1,0 +1,139 @@
+import {
+  DEFAULT_POLL_INTERVAL_MINUTES,
+  DEFAULT_SERVER_URL,
+  MAX_POLL_INTERVAL_MINUTES,
+  MIN_POLL_INTERVAL_MINUTES
+} from '@bluechip-automations/shared';
+import type {
+  CapturedDownloadResult,
+  ExtensionRuntimeState,
+  ExtensionSettings,
+  PendingDownloadCapture
+} from './types.js';
+
+const MAX_STORED_DEDUP_KEYS = 500;
+const MAX_PENDING_QUEUE_ITEMS = 25;
+
+export const DEFAULT_SETTINGS: ExtensionSettings = {
+  enabled: true,
+  unreadOnly: true,
+  pollIntervalMinutes: DEFAULT_POLL_INTERVAL_MINUTES,
+  serverUrl: DEFAULT_SERVER_URL
+};
+
+export const DEFAULT_RUNTIME_STATE: ExtensionRuntimeState = {
+  pausedReason: null,
+  lastScanAt: null,
+  lastResult: 'Idle',
+  processedCount: 0,
+  processedKeys: [],
+  pendingQueue: []
+};
+
+export async function getSettings(): Promise<ExtensionSettings> {
+  const stored = await chrome.storage.local.get({
+    settings: DEFAULT_SETTINGS
+  });
+
+  const raw = (stored.settings ?? {}) as Partial<ExtensionSettings>;
+  return {
+    enabled: raw.enabled ?? DEFAULT_SETTINGS.enabled,
+    unreadOnly: raw.unreadOnly ?? DEFAULT_SETTINGS.unreadOnly,
+    pollIntervalMinutes: clampPollInterval(
+      raw.pollIntervalMinutes ?? DEFAULT_SETTINGS.pollIntervalMinutes
+    ),
+    serverUrl: normalizeServerUrl(raw.serverUrl ?? DEFAULT_SETTINGS.serverUrl)
+  };
+}
+
+export async function updateSettings(
+  patch: Partial<ExtensionSettings>
+): Promise<ExtensionSettings> {
+  const current = await getSettings();
+  const next: ExtensionSettings = {
+    enabled: patch.enabled ?? current.enabled,
+    unreadOnly: patch.unreadOnly ?? current.unreadOnly,
+    pollIntervalMinutes: clampPollInterval(
+      patch.pollIntervalMinutes ?? current.pollIntervalMinutes
+    ),
+    serverUrl: normalizeServerUrl(patch.serverUrl ?? current.serverUrl)
+  };
+
+  await chrome.storage.local.set({ settings: next });
+  return next;
+}
+
+export async function getRuntimeState(): Promise<ExtensionRuntimeState> {
+  const stored = await chrome.storage.local.get({
+    runtimeState: DEFAULT_RUNTIME_STATE
+  });
+
+  const raw = (stored.runtimeState ?? {}) as Partial<ExtensionRuntimeState>;
+  return {
+    pausedReason: raw.pausedReason ?? null,
+    lastScanAt: raw.lastScanAt ?? null,
+    lastResult: raw.lastResult ?? 'Idle',
+    processedCount: raw.processedCount ?? 0,
+    processedKeys: Array.isArray(raw.processedKeys) ? raw.processedKeys : [],
+    pendingQueue: Array.isArray(raw.pendingQueue) ? raw.pendingQueue : []
+  };
+}
+
+export async function updateRuntimeState(
+  updater: (current: ExtensionRuntimeState) => ExtensionRuntimeState
+): Promise<ExtensionRuntimeState> {
+  const current = await getRuntimeState();
+  const next = updater(current);
+  next.processedKeys = next.processedKeys.slice(-MAX_STORED_DEDUP_KEYS);
+  next.pendingQueue = next.pendingQueue.slice(-MAX_PENDING_QUEUE_ITEMS);
+  await chrome.storage.local.set({ runtimeState: next });
+  return next;
+}
+
+export async function getPendingCapture(): Promise<PendingDownloadCapture | null> {
+  const stored = await chrome.storage.session.get({ pendingCapture: null });
+  return (stored.pendingCapture as PendingDownloadCapture | null) ?? null;
+}
+
+export async function setPendingCapture(
+  capture: PendingDownloadCapture | null
+): Promise<void> {
+  await chrome.storage.session.set({ pendingCapture: capture });
+}
+
+export async function getCapturedDownload(): Promise<CapturedDownloadResult | null> {
+  const stored = await chrome.storage.session.get({ capturedDownload: null });
+  return (stored.capturedDownload as CapturedDownloadResult | null) ?? null;
+}
+
+export async function setCapturedDownload(
+  result: CapturedDownloadResult | null
+): Promise<void> {
+  await chrome.storage.session.set({ capturedDownload: result });
+}
+
+export async function isScanLocked(): Promise<boolean> {
+  const stored = await chrome.storage.session.get({ scanLock: null });
+  const lock = stored.scanLock as { lockedAt: number } | null;
+  if (!lock) return false;
+
+  // Release stale locks automatically after 2 minutes.
+  return Date.now() - lock.lockedAt < 120_000;
+}
+
+export async function setScanLocked(locked: boolean): Promise<void> {
+  await chrome.storage.session.set({
+    scanLock: locked ? { lockedAt: Date.now() } : null
+  });
+}
+
+function clampPollInterval(minutes: number): number {
+  const numeric = Number(minutes);
+  if (!Number.isFinite(numeric)) return DEFAULT_POLL_INTERVAL_MINUTES;
+  return Math.min(MAX_POLL_INTERVAL_MINUTES, Math.max(MIN_POLL_INTERVAL_MINUTES, Math.round(numeric)));
+}
+
+function normalizeServerUrl(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, '');
+  return trimmed || DEFAULT_SERVER_URL;
+}
