@@ -1,0 +1,23 @@
+export const DEFAULT_SERVER_URL = 'http://localhost:3000';
+
+export const API_ROUTES = {
+  PROCESS_RESUME: '/api/resumes/process',
+  HEALTH: '/health'
+} as const;
+
+export const LINKEDIN_URLS = {
+  MESSAGING: 'https://www.linkedin.com/messaging/',
+  MESSAGING_MATCH: 'https://www.linkedin.com/messaging/*',
+  LOGIN_OR_CHECKPOINT: /\/(login|checkpoint|uas\/login|authwall)/i
+} as const;
+
+export const SUPPORTED_RESUME_EXTENSIONS = ['.pdf', '.docx'] as const;
+
+export const SUPPORTED_RESUME_MIME_TYPES = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+] as const;
+
+export const DEFAULT_POLL_INTERVAL_MINUTES = 10;
+export const MIN_POLL_INTERVAL_MINUTES = 2;
+export const MAX_POLL_INTERVAL_MINUTES = 60;
