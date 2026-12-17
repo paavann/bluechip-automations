@@ -1,0 +1,26 @@
+{
+  "name": "@bluechip-automations/google",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bluechip-automations/shared": "workspace:*",
+    "googleapis": "^164.0.0"
+  },
+  "devDependencies": {
+    "@bluechip-automations/typescript-config": "workspace:*",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}
