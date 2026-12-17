@@ -111,7 +111,10 @@ export class ResumePipelineService {
       logger.warn({ error: draftOutcome.error }, 'Gmail draft creation failed');
     }
 
-    await stateRepository.markDedupKeyProcessed(request.dedupKey);
+    const bothSucceeded = csvOutcome.success && draftOutcome.success;
+    if (bothSucceeded) {
+      await stateRepository.markDedupKeyProcessed(request.dedupKey);
+    }
 
     if (draftOutcome.success && draftOutcome.draftId) {
       await stateRepository.upsertJob({
@@ -138,14 +141,21 @@ export class ResumePipelineService {
       'Resume pipeline completed'
     );
 
+    const statusMessage = bothSucceeded
+      ? 'Resume analyzed, CSV updated, and Gmail draft created'
+      : `Resume analyzed, but Google steps incomplete (csvUpdated=${csvOutcome.success}, draftCreated=${draftOutcome.success})`;
+
     return {
-      success: true,
-      status: 'processed',
-      message: 'Resume analyzed, CSV updated, and Gmail draft created',
+      success: bothSucceeded,
+      status: bothSucceeded ? 'processed' : 'error',
+      message: statusMessage,
       profile,
       csvUpdated: csvOutcome.success,
       draftId: draftOutcome.draftId ?? null,
-      draftLink: draftOutcome.draftLink ?? null
+      draftLink: draftOutcome.draftLink ?? null,
+      ...(bothSucceeded
+        ? {}
+        : { error: csvOutcome.error || draftOutcome.error || 'Google Drive/Gmail step failed' })
     };
   }
 
