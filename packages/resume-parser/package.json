@@ -1,0 +1,28 @@
+{
+  "name": "@bluechip-automations/resume-parser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bluechip-automations/shared": "workspace:*",
+    "mammoth": "^1.13.1",
+    "pdf-parse": "^2.4.5",
+    "pdf2json": "^4.0.2"
+  },
+  "devDependencies": {
+    "@bluechip-automations/typescript-config": "workspace:*",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}
