@@ -1,0 +1,31 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.turbo/
+*.tsbuildinfo
+
+# Environment & credentials
+.env
+.env.*
+!.env.example
+google_token.json
+token.json
+google_service_account.json
+auth_state.json
+*credentials*.json
+
+# Runtime state, logs & downloaded PII
+*.log
+logs/
+downloads/
+critiques/
+email_drafts/
+*_state*.json
+activity_logs.json
+n8n_metrics.json
+draft_linkedin_mapping.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
