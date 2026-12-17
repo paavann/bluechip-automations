@@ -1,0 +1,65 @@
+import {
+  DriveCsvAdapter,
+  GmailDraftAdapter,
+  GmailSentWatcherAdapter
+} from '@bluechip-automations/google';
+import cors from 'cors';
+import express from 'express';
+import { loadAppConfig } from './config/env.js';
+import { logger } from './config/logger.js';
+import { NotificationController } from './controllers/notification.controller.js';
+import { ResumeController } from './controllers/resume.controller.js';
+import { JsonStateRepository } from './repositories/state.repository.js';
+import { createApiRouter } from './routes/index.js';
+import { ResumePipelineService } from './services/resume-pipeline.service.js';
+import { SentWatcherService } from './services/sent-watcher.service.js';
+
+function bootstrap(): void {
+  const config = loadAppConfig();
+
+  const stateRepository = new JsonStateRepository(config.stateFilePath);
+  const driveCsvAdapter = new DriveCsvAdapter(config.googleOAuth, config.driveCsv);
+  const gmailDraftAdapter = new GmailDraftAdapter(config.googleOAuth, config.emailDraft);
+  const sentWatcherAdapter = new GmailSentWatcherAdapter(config.googleOAuth);
+
+  const resumePipeline = new ResumePipelineService({
+    aiConfig: config.ai,
+    driveCsvAdapter,
+    gmailDraftAdapter,
+    stateRepository,
+    logger
+  });
+
+  const sentWatcher = new SentWatcherService(sentWatcherAdapter, stateRepository, logger);
+  const resumeController = new ResumeController(resumePipeline);
+  const notificationController = new NotificationController(stateRepository);
+
+  const app = express();
+  app.use(cors());
+  app.use(express.json({ limit: '25mb' }));
+  app.use(createApiRouter({ resumeController, notificationController }));
+
+  const server = app.listen(config.port, () => {
+    logger.info(
+      {
+        port: config.port,
+        aiConfigured: Boolean(config.ai),
+        aiProvider: config.ai?.provider ?? 'template-fallback',
+        driveCsv: `${config.driveCsv.folderName}/${config.driveCsv.fileName}`
+      },
+      'Bluechip automations server listening'
+    );
+    sentWatcher.start(config.sentWatcherIntervalMs);
+  });
+
+  const shutdown = (): void => {
+    logger.info('Shutting down server');
+    sentWatcher.stop();
+    server.close(() => process.exit(0));
+  };
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+bootstrap();

@@ -1,0 +1,157 @@
+import crypto from 'node:crypto';
+import {
+  extractCandidateProfileWithAi,
+  generateResumeCritiqueWithAi,
+  type AiProviderConfig
+} from '@bluechip-automations/ai';
+import type { DriveCsvAdapter, GmailDraftAdapter } from '@bluechip-automations/google';
+import { extractContactFallback, parseResumeBuffer } from '@bluechip-automations/resume-parser';
+import {
+  calculatePricing,
+  extractFirstName,
+  type ResumeProcessRequest,
+  type ResumeProcessResponse
+} from '@bluechip-automations/shared';
+import type { Logger } from 'pino';
+import type { StateRepository } from '../repositories/state.repository.js';
+
+export interface ResumePipelineDeps {
+  aiConfig: AiProviderConfig | null;
+  driveCsvAdapter: DriveCsvAdapter;
+  gmailDraftAdapter: GmailDraftAdapter;
+  stateRepository: StateRepository;
+  logger: Logger;
+}
+
+export class ResumePipelineService {
+  private readonly deps: ResumePipelineDeps;
+  private csvWriteQueue: Promise<unknown> = Promise.resolve();
+
+  constructor(deps: ResumePipelineDeps) {
+    this.deps = deps;
+  }
+
+  async processResume(request: ResumeProcessRequest): Promise<ResumeProcessResponse> {
+    const { stateRepository, logger } = this.deps;
+
+    if (await stateRepository.hasProcessedDedupKey(request.dedupKey)) {
+      logger.info({ dedupKey: request.dedupKey }, 'Duplicate resume skipped');
+      return {
+        success: true,
+        status: 'duplicate',
+        message: 'Resume already processed'
+      };
+    }
+
+    // Decode into an in-memory Buffer only; never persist raw PDFs to disk or Drive.
+    const buffer = Buffer.from(request.fileBase64, 'base64');
+    if (buffer.byteLength === 0) {
+      return {
+        success: false,
+        status: 'error',
+        message: 'Uploaded resume file was empty',
+        error: 'Empty file buffer'
+      };
+    }
+
+    const parsed = await parseResumeBuffer(buffer, request.fileName, request.mimeType);
+    if (!parsed.success || !parsed.readable) {
+      logger.warn(
+        { candidateName: request.candidateName, fileName: request.fileName, error: parsed.error },
+        'Resume unreadable'
+      );
+      await stateRepository.markDedupKeyProcessed(request.dedupKey);
+      return {
+        success: false,
+        status: 'unreadable',
+        message: parsed.error ?? 'Resume text could not be extracted'
+      };
+    }
+
+    const fallbackContact = extractContactFallback(parsed.text);
+    const profile = await extractCandidateProfileWithAi(this.deps.aiConfig, parsed.text, {
+      candidateName: request.candidateName,
+      phone: fallbackContact.phone,
+      email: fallbackContact.email,
+      yearsExperience: fallbackContact.yearsExperience
+    });
+
+    const critiqueResult = await generateResumeCritiqueWithAi(
+      this.deps.aiConfig,
+      parsed.text,
+      profile.name,
+      profile.yearsExperience
+    );
+
+    const pricing = calculatePricing(profile.yearsExperience);
+
+    // Serialize Drive CSV read-modify-write calls so concurrent uploads never clobber rows.
+    const csvOutcome = await this.enqueueCsvWrite(async () => {
+      return await this.deps.driveCsvAdapter.appendCandidateRow({
+        name: profile.name,
+        phone: profile.phone,
+        email: profile.email,
+        capturedAt: request.capturedAt
+      });
+    });
+
+    if (!csvOutcome.success) {
+      logger.warn({ error: csvOutcome.error }, 'Drive CSV update failed');
+    }
+
+    const draftOutcome = await this.deps.gmailDraftAdapter.createDraft({
+      candidateName: profile.name,
+      candidateEmail: profile.email,
+      resumePriceInr: pricing.resumePriceInr,
+      linkedinPriceInr: pricing.linkedinPriceInr,
+      critique: critiqueResult.critique
+    });
+
+    if (!draftOutcome.success) {
+      logger.warn({ error: draftOutcome.error }, 'Gmail draft creation failed');
+    }
+
+    await stateRepository.markDedupKeyProcessed(request.dedupKey);
+
+    if (draftOutcome.success && draftOutcome.draftId) {
+      await stateRepository.upsertJob({
+        id: crypto.randomUUID(),
+        candidateName: request.candidateName,
+        firstName: extractFirstName(profile.name || request.candidateName),
+        threadId: request.threadId,
+        draftId: draftOutcome.draftId,
+        candidateEmail: profile.email,
+        status: 'draft_pending',
+        createdAt: new Date().toISOString()
+      });
+    }
+
+    logger.info(
+      {
+        candidateName: profile.name,
+        email: profile.email,
+        phone: profile.phone,
+        csvUpdated: csvOutcome.success,
+        draftId: draftOutcome.draftId,
+        aiProvider: critiqueResult.providerUsed
+      },
+      'Resume pipeline completed'
+    );
+
+    return {
+      success: true,
+      status: 'processed',
+      message: 'Resume analyzed, CSV updated, and Gmail draft created',
+      profile,
+      csvUpdated: csvOutcome.success,
+      draftId: draftOutcome.draftId ?? null,
+      draftLink: draftOutcome.draftLink ?? null
+    };
+  }
+
+  private async enqueueCsvWrite<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.csvWriteQueue.then(task, task);
+    this.csvWriteQueue = next.catch(() => undefined);
+    return await next;
+  }
+}

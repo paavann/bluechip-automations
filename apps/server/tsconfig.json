@@ -1,0 +1,10 @@
+{
+  "extends": "@bluechip-automations/typescript-config/base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": ["node"],
+    "sourceMap": true
+  },
+  "include": ["src"]
+}
