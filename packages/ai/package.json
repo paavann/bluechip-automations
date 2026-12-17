@@ -1,0 +1,32 @@
+{
+  "name": "@bluechip-automations/ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.123",
+    "@ai-sdk/google": "^4.0.143",
+    "@ai-sdk/groq": "^4.0.97",
+    "@ai-sdk/openai": "^4.0.138",
+    "@ai-sdk/openai-compatible": "^3.0.107",
+    "@bluechip-automations/shared": "workspace:*",
+    "ai": "^7.1.10",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@bluechip-automations/typescript-config": "workspace:*",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3"
+  }
+}
