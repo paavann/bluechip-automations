@@ -1,6 +1,6 @@
 /**
- * Converts an ArrayBuffer to base64 safely in chunks so large PDFs never overflow the call stack.
- * Works in both MV3 Service Workers (no FileReader) and Content Scripts.
+ * Converts an ArrayBuffer to base64 in chunks so large PDFs do not overflow the call stack.
+ * Works in both MV3 Service Workers and Content Scripts.
  */
 export function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);

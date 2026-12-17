@@ -1,0 +1,50 @@
+import { LINKEDIN_URLS } from '@bluechip-automations/shared';
+import type { ExtensionMessage } from '../shared/types.js';
+import { fetchUrlAsBase64 } from './dom/attachment.reader.js';
+import { startInboxObserver } from './observers/inbox.observer.js';
+import { scanMessagingInbox } from './services/inbox-scanner.service.js';
+
+let isScanning = false;
+
+chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
+  (async () => {
+    switch (message.type) {
+      case 'SCAN_MESSAGES': {
+        isScanning = true;
+        try {
+          const summary = await scanMessagingInbox(message.unreadOnly, message.processedKeys);
+          sendResponse(summary);
+        } finally {
+          isScanning = false;
+        }
+        return;
+      }
+
+      case 'FETCH_BLOB_URL': {
+        const result = await fetchUrlAsBase64(message.url);
+        sendResponse(result);
+        return;
+      }
+
+      default:
+        sendResponse({ ok: false });
+    }
+  })().catch((err) => {
+    sendResponse({
+      success: false,
+      error: err instanceof Error ? err.message : 'Content script error'
+    });
+  });
+
+  return true;
+});
+
+if (LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(window.location.href)) {
+  void chrome.runtime.sendMessage({
+    type: 'REPORT_AUTH_WALL',
+    reason: 'LinkedIn requires login or security checkpoint verification.'
+  } satisfies ExtensionMessage);
+} else {
+  startInboxObserver(() => isScanning);
+  void chrome.runtime.sendMessage({ type: 'CONTENT_READY' } satisfies ExtensionMessage);
+}

@@ -13,6 +13,7 @@ import type {
 
 const MAX_STORED_DEDUP_KEYS = 500;
 const MAX_PENDING_QUEUE_ITEMS = 25;
+const SCAN_LOCK_TTL_MS = 120_000;
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
@@ -31,11 +32,9 @@ export const DEFAULT_RUNTIME_STATE: ExtensionRuntimeState = {
 };
 
 export async function getSettings(): Promise<ExtensionSettings> {
-  const stored = await chrome.storage.local.get({
-    settings: DEFAULT_SETTINGS
-  });
-
+  const stored = await chrome.storage.local.get({ settings: DEFAULT_SETTINGS });
   const raw = (stored.settings ?? {}) as Partial<ExtensionSettings>;
+
   return {
     enabled: raw.enabled ?? DEFAULT_SETTINGS.enabled,
     unreadOnly: raw.unreadOnly ?? DEFAULT_SETTINGS.unreadOnly,
@@ -64,11 +63,9 @@ export async function updateSettings(
 }
 
 export async function getRuntimeState(): Promise<ExtensionRuntimeState> {
-  const stored = await chrome.storage.local.get({
-    runtimeState: DEFAULT_RUNTIME_STATE
-  });
-
+  const stored = await chrome.storage.local.get({ runtimeState: DEFAULT_RUNTIME_STATE });
   const raw = (stored.runtimeState ?? {}) as Partial<ExtensionRuntimeState>;
+
   return {
     pausedReason: raw.pausedReason ?? null,
     lastScanAt: raw.lastScanAt ?? null,
@@ -116,9 +113,7 @@ export async function isScanLocked(): Promise<boolean> {
   const stored = await chrome.storage.session.get({ scanLock: null });
   const lock = stored.scanLock as { lockedAt: number } | null;
   if (!lock) return false;
-
-  // Release stale locks automatically after 2 minutes.
-  return Date.now() - lock.lockedAt < 120_000;
+  return Date.now() - lock.lockedAt < SCAN_LOCK_TTL_MS;
 }
 
 export async function setScanLocked(locked: boolean): Promise<void> {
@@ -130,7 +125,10 @@ export async function setScanLocked(locked: boolean): Promise<void> {
 function clampPollInterval(minutes: number): number {
   const numeric = Number(minutes);
   if (!Number.isFinite(numeric)) return DEFAULT_POLL_INTERVAL_MINUTES;
-  return Math.min(MAX_POLL_INTERVAL_MINUTES, Math.max(MIN_POLL_INTERVAL_MINUTES, Math.round(numeric)));
+  return Math.min(
+    MAX_POLL_INTERVAL_MINUTES,
+    Math.max(MIN_POLL_INTERVAL_MINUTES, Math.round(numeric))
+  );
 }
 
 function normalizeServerUrl(url: string): string {

@@ -1,0 +1,109 @@
+import { LINKEDIN_URLS } from '@bluechip-automations/shared';
+import { getRuntimeState, getSettings, updateRuntimeState } from '../../shared/storage.js';
+import { sleep } from '../../shared/timing.js';
+
+export async function refreshBadge(): Promise<void> {
+  const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
+
+  if (state.pausedReason) {
+    await chrome.action.setBadgeText({ text: '!' });
+    await chrome.action.setBadgeBackgroundColor({ color: '#DC2626' });
+    return;
+  }
+
+  if (!settings.enabled) {
+    await chrome.action.setBadgeText({ text: 'OFF' });
+    await chrome.action.setBadgeBackgroundColor({ color: '#6B7280' });
+    return;
+  }
+
+  if (state.pendingQueue.length > 0) {
+    await chrome.action.setBadgeText({ text: String(state.pendingQueue.length) });
+    await chrome.action.setBadgeBackgroundColor({ color: '#D97706' });
+    return;
+  }
+
+  await chrome.action.setBadgeText({ text: '' });
+}
+
+export async function pauseForAuthWall(reason: string): Promise<void> {
+  await updateRuntimeState((state) => ({
+    ...state,
+    pausedReason: reason,
+    lastResult: 'Paused (Auth required)'
+  }));
+  await refreshBadge();
+}
+
+export async function ensureMessagingTabReady(
+  createIfMissing: boolean
+): Promise<chrome.tabs.Tab | null> {
+  let tab = await findLinkedInMessagingTab();
+
+  if (!tab) {
+    if (!createIfMissing) return null;
+    tab = await chrome.tabs.create({
+      url: LINKEDIN_URLS.MESSAGING,
+      pinned: true,
+      active: false
+    });
+    if (!tab.id) return null;
+    tab = await waitForTabComplete(tab.id);
+  }
+
+  if (!tab?.id) return null;
+
+  if (tab.url && LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(tab.url)) {
+    await pauseForAuthWall('LinkedIn requires login or security checkpoint verification.');
+    return null;
+  }
+
+  // Wake lazily-restored or discarded pinned tabs silently in the background.
+  if (tab.discarded || tab.status === 'unloaded') {
+    await chrome.tabs.reload(tab.id);
+    tab = await waitForTabComplete(tab.id);
+    if (!tab?.id) return null;
+  }
+
+  if (tab.url && !tab.url.startsWith(LINKEDIN_URLS.MESSAGING)) {
+    await chrome.tabs.update(tab.id, { url: LINKEDIN_URLS.MESSAGING });
+    tab = await waitForTabComplete(tab.id);
+    if (!tab?.id) return null;
+  }
+
+  if (tab.url && LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(tab.url)) {
+    await pauseForAuthWall('LinkedIn requires login or security checkpoint verification.');
+    return null;
+  }
+
+  await keepTabAwake(tab);
+  return tab;
+}
+
+export async function keepTabAwake(tab: chrome.tabs.Tab): Promise<void> {
+  if (!tab.id || tab.autoDiscardable === false) return;
+  await chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => undefined);
+}
+
+async function findLinkedInMessagingTab(): Promise<chrome.tabs.Tab | null> {
+  const messagingTabs = await chrome.tabs.query({ url: LINKEDIN_URLS.MESSAGING_MATCH });
+  const pinnedMessaging = messagingTabs.find((t) => t.pinned) ?? messagingTabs[0];
+  if (pinnedMessaging) return pinnedMessaging;
+
+  const anyLinkedInTabs = await chrome.tabs.query({ url: 'https://www.linkedin.com/*' });
+  return anyLinkedInTabs.find((t) => t.pinned) ?? anyLinkedInTabs[0] ?? null;
+}
+
+async function waitForTabComplete(
+  tabId: number,
+  timeoutMs = 30_000
+): Promise<chrome.tabs.Tab | null> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return null;
+    if (tab.status === 'complete') return tab;
+    await sleep(500);
+  }
+  return await chrome.tabs.get(tabId).catch(() => null);
+}

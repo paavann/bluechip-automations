@@ -31,6 +31,20 @@ export interface ScanSummary {
   pausedReason?: string | null;
 }
 
+export interface CapturedDownloadResult {
+  success: boolean;
+  fileBase64?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  error?: string;
+}
+
+export interface PopupStateResponse {
+  settings: ExtensionSettings;
+  state: ExtensionRuntimeState;
+  backendHealthy: boolean;
+}
+
 export type ExtensionMessage =
   | { type: 'CONTENT_READY' }
   | { type: 'CONVERSATION_LIST_ACTIVITY' }
@@ -47,11 +61,3 @@ export type ExtensionMessage =
   | { type: 'SCAN_MESSAGES'; unreadOnly: boolean; processedKeys: string[] }
   | { type: 'FETCH_BLOB_URL'; url: string }
   | { type: 'WAIT_CAPTURED_DOWNLOAD'; timeoutMs?: number };
-
-export interface CapturedDownloadResult {
-  success: boolean;
-  fileBase64?: string;
-  mimeType?: string;
-  sizeBytes?: number;
-  error?: string;
-}

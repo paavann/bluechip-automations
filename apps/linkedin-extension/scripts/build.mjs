@@ -35,19 +35,19 @@ async function build() {
     const contexts = await Promise.all([
       esbuild.context({
         ...commonOptions,
-        entryPoints: [path.join(srcDir, 'background.ts')],
+        entryPoints: [path.join(srcDir, 'background', 'index.ts')],
         format: 'esm',
         outfile: path.join(distDir, 'background.js')
       }),
       esbuild.context({
         ...commonOptions,
-        entryPoints: [path.join(srcDir, 'content.ts')],
+        entryPoints: [path.join(srcDir, 'content', 'index.ts')],
         format: 'iife',
         outfile: path.join(distDir, 'content.js')
       }),
       esbuild.context({
         ...commonOptions,
-        entryPoints: [path.join(srcDir, 'popup.ts')],
+        entryPoints: [path.join(srcDir, 'popup', 'index.ts')],
         format: 'esm',
         outfile: path.join(distDir, 'popup.js')
       })
@@ -61,19 +61,19 @@ async function build() {
   await Promise.all([
     esbuild.build({
       ...commonOptions,
-      entryPoints: [path.join(srcDir, 'background.ts')],
+      entryPoints: [path.join(srcDir, 'background', 'index.ts')],
       format: 'esm',
       outfile: path.join(distDir, 'background.js')
     }),
     esbuild.build({
       ...commonOptions,
-      entryPoints: [path.join(srcDir, 'content.ts')],
+      entryPoints: [path.join(srcDir, 'content', 'index.ts')],
       format: 'iife',
       outfile: path.join(distDir, 'content.js')
     }),
     esbuild.build({
       ...commonOptions,
-      entryPoints: [path.join(srcDir, 'popup.ts')],
+      entryPoints: [path.join(srcDir, 'popup', 'index.ts')],
       format: 'esm',
       outfile: path.join(distDir, 'popup.js')
     })

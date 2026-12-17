@@ -1,0 +1,126 @@
+import type { ResumeProcessRequest } from '@bluechip-automations/shared';
+import {
+  getRuntimeState,
+  getSettings,
+  setCapturedDownload,
+  setPendingCapture,
+  updateRuntimeState,
+  updateSettings
+} from '../../shared/storage.js';
+import type { ExtensionMessage, PopupStateResponse } from '../../shared/types.js';
+import { scheduleDebouncedActivityAlarm, scheduleNextPollAlarm } from '../services/alarm.service.js';
+import {
+  checkBackendHealth,
+  flushPendingQueue,
+  submitResumeToBackend
+} from '../services/backend.service.js';
+import { waitForCapturedDownload } from '../services/download.service.js';
+import { runScan } from '../services/scan.service.js';
+import { keepTabAwake, pauseForAuthWall, refreshBadge } from '../services/tab.service.js';
+
+export async function handleRuntimeMessage(
+  message: ExtensionMessage,
+  sender: chrome.runtime.MessageSender
+): Promise<unknown> {
+  switch (message.type) {
+    case 'CONTENT_READY': {
+      const settings = await getSettings();
+      if (sender.tab) {
+        await keepTabAwake(sender.tab);
+      }
+      return { ok: true, enabled: settings.enabled };
+    }
+
+    case 'CONVERSATION_LIST_ACTIVITY': {
+      const settings = await getSettings();
+      if (!settings.enabled) {
+        return { ok: true, scheduled: false };
+      }
+      await scheduleDebouncedActivityAlarm();
+      return { ok: true, scheduled: true };
+    }
+
+    case 'CHECK_ALREADY_PROCESSED': {
+      const state = await getRuntimeState();
+      const existing = new Set([
+        ...state.processedKeys,
+        ...state.pendingQueue.map((q) => q.dedupKey)
+      ]);
+      return {
+        processed: message.dedupKeys.filter((key) => existing.has(key))
+      };
+    }
+
+    case 'ARM_DOWNLOAD_CAPTURE': {
+      if (!sender.tab?.id) return { ok: false };
+      await setCapturedDownload(null);
+      await setPendingCapture({
+        ...message.capture,
+        tabId: sender.tab.id,
+        armedAt: Date.now()
+      });
+      return { ok: true };
+    }
+
+    case 'CANCEL_DOWNLOAD_CAPTURE': {
+      await setPendingCapture(null);
+      await setCapturedDownload(null);
+      return { ok: true };
+    }
+
+    case 'WAIT_CAPTURED_DOWNLOAD': {
+      return await waitForCapturedDownload(message.timeoutMs);
+    }
+
+    case 'SUBMIT_RESUME': {
+      const req: ResumeProcessRequest = {
+        ...message.candidate,
+        source: 'linkedin-extension'
+      };
+      return await submitResumeToBackend(req);
+    }
+
+    case 'REPORT_AUTH_WALL': {
+      await pauseForAuthWall(message.reason);
+      return { ok: true };
+    }
+
+    case 'SCAN_NOW': {
+      const summary = await runScan('manual');
+      return { ok: true, summary };
+    }
+
+    case 'RETRY_QUEUE': {
+      const flushed = await flushPendingQueue();
+      return { ok: true, ...flushed };
+    }
+
+    case 'RESUME_WATCHER': {
+      await updateRuntimeState((state) => ({
+        ...state,
+        pausedReason: null,
+        lastResult: 'Resumed'
+      }));
+      await refreshBadge();
+      await scheduleNextPollAlarm();
+      return { ok: true };
+    }
+
+    case 'UPDATE_SETTINGS': {
+      const next = await updateSettings(message.settings);
+      await scheduleNextPollAlarm(next);
+      await refreshBadge();
+      return { ok: true, settings: next };
+    }
+
+    case 'GET_POPUP_STATE': {
+      const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
+      const backendHealthy = await checkBackendHealth(settings.serverUrl);
+      const response: PopupStateResponse = { settings, state, backendHealthy };
+      return response;
+    }
+
+    default:
+      return { ok: false, error: 'Unsupported message type' };
+  }
+}
