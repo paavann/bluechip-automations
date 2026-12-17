@@ -13,15 +13,21 @@ export interface ResumeProcessRequest {
   capturedAt: string;
 }
 
+export interface ExtractedCandidateProfile {
+  name: string;
+  phone: string | null;
+  email: string | null;
+  yearsExperience: number;
+}
+
 export type ResumeProcessStatus = 'processed' | 'duplicate' | 'unreadable' | 'error';
 
 export interface ResumeProcessResponse {
   success: boolean;
   status: ResumeProcessStatus;
   message: string;
-  candidateEmail?: string | null;
-  yearsExperience?: number | null;
-  driveLink?: string | null;
+  profile?: ExtractedCandidateProfile;
+  csvUpdated?: boolean;
   draftId?: string | null;
   draftLink?: string | null;
   error?: string;
@@ -42,4 +48,38 @@ export interface CapturedResumeCandidate {
   fileSizeBytes: number;
   fileBase64: string;
   capturedAt: string;
+}
+
+export type CandidateWorkflowStatus =
+  | 'draft_pending'
+  | 'email_sent'
+  | 'linkedin_notified'
+  | 'notification_failed';
+
+export interface LinkedInNotificationJob {
+  id: string;
+  candidateName: string;
+  firstName: string;
+  threadId: string;
+  draftId: string;
+  candidateEmail: string | null;
+  status: CandidateWorkflowStatus;
+  createdAt: string;
+  sentDetectedAt?: string;
+  notifiedAt?: string;
+  error?: string;
+}
+
+export interface PendingNotificationsResponse {
+  notifications: LinkedInNotificationJob[];
+}
+
+export interface NotificationAckRequest {
+  id: string;
+  status: 'sent' | 'failed';
+  error?: string;
+}
+
+export interface NotificationAckResponse {
+  success: boolean;
 }

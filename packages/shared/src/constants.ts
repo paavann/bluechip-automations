@@ -2,6 +2,8 @@ export const DEFAULT_SERVER_URL = 'http://localhost:3000';
 
 export const API_ROUTES = {
   PROCESS_RESUME: '/api/resumes/process',
+  NOTIFICATIONS_PENDING: '/api/notifications/pending',
+  NOTIFICATIONS_ACK: '/api/notifications/ack',
   HEALTH: '/health'
 } as const;
 
