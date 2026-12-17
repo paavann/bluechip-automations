@@ -44,6 +44,7 @@ export function renderPopup(data: PopupStateResponse): void {
 
   getElement<HTMLInputElement>('enabledToggle').checked = settings.enabled;
   getElement<HTMLInputElement>('unreadOnlyToggle').checked = settings.unreadOnly;
+  getElement<HTMLInputElement>('notifyToggle').checked = settings.autoNotifyOnEmailSent;
   getElement<HTMLInputElement>('pollIntervalInput').value = String(settings.pollIntervalMinutes);
   getElement<HTMLInputElement>('serverUrlInput').value = settings.serverUrl;
 

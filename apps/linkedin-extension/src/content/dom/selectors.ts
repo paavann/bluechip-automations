@@ -15,5 +15,17 @@ export const LINKEDIN_SELECTORS = {
   primaryAttachmentButton: '.msg-s-event-listitem__download-attachment-button',
   attachmentFilename: '.ui-attachment__filename',
   fallbackAttachmentTriggers:
-    'a[download], a[href*=".pdf" i], a[href*=".docx" i], button[aria-label*="download" i]'
+    'a[download], a[href*=".pdf" i], a[href*=".docx" i], button[aria-label*="download" i]',
+  composerInputs: [
+    'div[role="textbox"][contenteditable="true"]',
+    '.msg-form__contenteditable',
+    '[class*="msg-form__contenteditable"]',
+    'div.msg-form__msg-content-container div[contenteditable="true"]'
+  ],
+  sendButtons: [
+    'button.msg-form__send-button:not([disabled])',
+    'button[data-test-msg-send-button]:not([disabled])',
+    'button[type="submit"]:not([disabled])',
+    'button[aria-label*="Send" i]:not([disabled])'
+  ]
 } as const;

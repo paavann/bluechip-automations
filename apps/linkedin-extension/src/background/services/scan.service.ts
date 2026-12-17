@@ -8,6 +8,7 @@ import {
 import type { ExtensionMessage, ScanSummary } from '../../shared/types.js';
 import { scheduleNextPollAlarm } from './alarm.service.js';
 import { flushPendingQueue } from './backend.service.js';
+import { dispatchPendingNotifications } from './notification.service.js';
 import { ensureMessagingTabReady, pauseForAuthWall, refreshBadge } from './tab.service.js';
 
 export type ScanTrigger = 'alarm' | 'manual' | 'activity';
@@ -51,13 +52,12 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
       return summary;
     }
 
+    const notifiedCount = await dispatchPendingNotifications(tab.id);
+
     await updateRuntimeState((curr) => ({
       ...curr,
       lastScanAt: new Date().toISOString(),
-      lastResult:
-        summary.capturedCount > 0
-          ? `Captured ${summary.capturedCount} resume(s)`
-          : `Checked ${summary.scannedThreads} thread(s) — no new resumes`
+      lastResult: formatScanResult(summary, notifiedCount)
     }));
 
     return summary;
@@ -68,4 +68,17 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
       await scheduleNextPollAlarm();
     }
   }
+}
+
+function formatScanResult(summary: ScanSummary, notifiedCount: number): string {
+  const parts: string[] = [];
+  if (summary.capturedCount > 0) {
+    parts.push(`Captured ${summary.capturedCount} resume(s)`);
+  } else {
+    parts.push(`Checked ${summary.scannedThreads} thread(s)`);
+  }
+  if (notifiedCount > 0) {
+    parts.push(`notified ${notifiedCount}`);
+  }
+  return parts.join(' • ');
 }

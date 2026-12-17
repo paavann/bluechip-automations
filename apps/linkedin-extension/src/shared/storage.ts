@@ -18,6 +18,7 @@ const SCAN_LOCK_TTL_MS = 120_000;
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
   unreadOnly: true,
+  autoNotifyOnEmailSent: true,
   pollIntervalMinutes: DEFAULT_POLL_INTERVAL_MINUTES,
   serverUrl: DEFAULT_SERVER_URL
 };
@@ -38,6 +39,8 @@ export async function getSettings(): Promise<ExtensionSettings> {
   return {
     enabled: raw.enabled ?? DEFAULT_SETTINGS.enabled,
     unreadOnly: raw.unreadOnly ?? DEFAULT_SETTINGS.unreadOnly,
+    autoNotifyOnEmailSent:
+      raw.autoNotifyOnEmailSent ?? DEFAULT_SETTINGS.autoNotifyOnEmailSent,
     pollIntervalMinutes: clampPollInterval(
       raw.pollIntervalMinutes ?? DEFAULT_SETTINGS.pollIntervalMinutes
     ),
@@ -52,6 +55,8 @@ export async function updateSettings(
   const next: ExtensionSettings = {
     enabled: patch.enabled ?? current.enabled,
     unreadOnly: patch.unreadOnly ?? current.unreadOnly,
+    autoNotifyOnEmailSent:
+      patch.autoNotifyOnEmailSent ?? current.autoNotifyOnEmailSent,
     pollIntervalMinutes: clampPollInterval(
       patch.pollIntervalMinutes ?? current.pollIntervalMinutes
     ),

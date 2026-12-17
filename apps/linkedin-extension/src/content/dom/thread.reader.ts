@@ -1,7 +1,68 @@
+import { sleep } from '../../shared/timing.js';
 import { LINKEDIN_SELECTORS } from './selectors.js';
 
 export function getVisibleThreads(limit = 15): Element[] {
   return Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem)).slice(0, limit);
+}
+
+export async function findConversationThread(
+  candidateName: string,
+  threadId: string
+): Promise<HTMLElement | null> {
+  const match = matchThreadInDom(candidateName, threadId);
+  if (match) return match;
+
+  // Gently scroll the thread list a few times without reloading the SPA.
+  const listEl = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadList);
+  if (!listEl) return null;
+
+  for (let i = 0; i < 4; i++) {
+    listEl.scrollTop = listEl.scrollHeight;
+    await sleep(1200);
+    const scrolledMatch = matchThreadInDom(candidateName, threadId);
+    if (scrolledMatch) return scrolledMatch;
+  }
+
+  return null;
+}
+
+function matchThreadInDom(candidateName: string, threadId: string): HTMLElement | null {
+  const allThreads = Array.from(document.querySelectorAll<HTMLElement>(LINKEDIN_SELECTORS.threadItem));
+
+  for (const el of allThreads) {
+    const elName = getThreadCandidateName(el) ?? '';
+    const elThreadId = getThreadId(el, elName);
+    if (threadId && elThreadId === threadId) {
+      return el;
+    }
+  }
+
+  for (const el of allThreads) {
+    const elName = getThreadCandidateName(el);
+    if (elName && isFuzzyNameMatch(elName, candidateName)) {
+      return el;
+    }
+  }
+
+  return null;
+}
+
+function isFuzzyNameMatch(actualName: string, targetName: string): boolean {
+  const actual = actualName.toLowerCase().trim();
+  const target = targetName.toLowerCase().trim();
+  if (actual === target) return true;
+
+  const targetWords = target.split(/\s+/).filter((w) => w.length >= 3);
+  const actualWords = actual.split(/\s+/).filter((w) => w.length >= 3);
+  if (targetWords.length === 0) return false;
+
+  let matches = 0;
+  for (const tw of targetWords) {
+    if (actualWords.some((aw) => aw === tw || aw.startsWith(tw) || tw.startsWith(aw))) {
+      matches++;
+    }
+  }
+  return matches >= targetWords.length;
 }
 
 export function getThreadCandidateName(threadEl: Element): string | null {

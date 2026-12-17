@@ -3,6 +3,7 @@ import type { ExtensionMessage } from '../shared/types.js';
 import { fetchUrlAsBase64 } from './dom/attachment.reader.js';
 import { startInboxObserver } from './observers/inbox.observer.js';
 import { scanMessagingInbox } from './services/inbox-scanner.service.js';
+import { dispatchLinkedInNotifications } from './services/notifier.service.js';
 
 let isScanning = false;
 
@@ -13,6 +14,17 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendRe
         isScanning = true;
         try {
           const summary = await scanMessagingInbox(message.unreadOnly, message.processedKeys);
+          sendResponse(summary);
+        } finally {
+          isScanning = false;
+        }
+        return;
+      }
+
+      case 'SEND_LINKEDIN_NOTIFICATIONS': {
+        isScanning = true;
+        try {
+          const summary = await dispatchLinkedInNotifications(message.jobs);
           sendResponse(summary);
         } finally {
           isScanning = false;

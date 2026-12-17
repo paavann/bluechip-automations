@@ -1,8 +1,14 @@
-import type { CapturedResumeCandidate, ResumeProcessRequest } from '@bluechip-automations/shared';
+import type {
+  CapturedResumeCandidate,
+  LinkedInNotificationJob,
+  NotificationAckRequest,
+  ResumeProcessRequest
+} from '@bluechip-automations/shared';
 
 export interface ExtensionSettings {
   enabled: boolean;
   unreadOnly: boolean;
+  autoNotifyOnEmailSent: boolean;
   pollIntervalMinutes: number;
   serverUrl: string;
 }
@@ -45,6 +51,11 @@ export interface PopupStateResponse {
   backendHealthy: boolean;
 }
 
+export interface NotificationDispatchSummary {
+  results: NotificationAckRequest[];
+  pausedReason?: string | null;
+}
+
 export type ExtensionMessage =
   | { type: 'CONTENT_READY' }
   | { type: 'CONVERSATION_LIST_ACTIVITY' }
@@ -59,5 +70,6 @@ export type ExtensionMessage =
   | { type: 'SUBMIT_RESUME'; candidate: CapturedResumeCandidate }
   | { type: 'REPORT_AUTH_WALL'; reason: string }
   | { type: 'SCAN_MESSAGES'; unreadOnly: boolean; processedKeys: string[] }
+  | { type: 'SEND_LINKEDIN_NOTIFICATIONS'; jobs: LinkedInNotificationJob[] }
   | { type: 'FETCH_BLOB_URL'; url: string }
   | { type: 'WAIT_CAPTURED_DOWNLOAD'; timeoutMs?: number };

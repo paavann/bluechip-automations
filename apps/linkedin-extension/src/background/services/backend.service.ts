@@ -1,6 +1,9 @@
 import {
   API_ROUTES,
   type HealthResponse,
+  type LinkedInNotificationJob,
+  type NotificationAckRequest,
+  type PendingNotificationsResponse,
   type ResumeProcessRequest,
   type ResumeProcessResponse
 } from '@bluechip-automations/shared';
@@ -92,6 +95,35 @@ export async function flushPendingQueue(): Promise<{ sent: number; remaining: nu
 
   await refreshBadge();
   return { sent, remaining: remaining.length };
+}
+
+export async function fetchPendingNotifications(
+  serverUrl: string
+): Promise<LinkedInNotificationJob[]> {
+  try {
+    const res = await fetch(`${serverUrl}${API_ROUTES.NOTIFICATIONS_PENDING}`);
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => null)) as PendingNotificationsResponse | null;
+    return Array.isArray(data?.notifications) ? data.notifications : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function acknowledgeNotification(
+  serverUrl: string,
+  ack: NotificationAckRequest
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${serverUrl}${API_ROUTES.NOTIFICATIONS_ACK}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ack)
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function postResume(

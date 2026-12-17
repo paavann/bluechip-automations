@@ -31,6 +31,14 @@ document.addEventListener('DOMContentLoaded', () => {
     })();
   });
 
+  getElement<HTMLInputElement>('notifyToggle').addEventListener('change', (e) => {
+    const target = e.currentTarget as HTMLInputElement;
+    void (async () => {
+      await updateExtensionSettings({ autoNotifyOnEmailSent: target.checked });
+      await refreshView();
+    })();
+  });
+
   getElement<HTMLInputElement>('pollIntervalInput').addEventListener('change', (e) => {
     const target = e.currentTarget as HTMLInputElement;
     void (async () => {
