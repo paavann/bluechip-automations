@@ -13,7 +13,8 @@ export class GmailSentWatcherAdapter {
 
   async checkIfDraftWasSent(
     draftId: string,
-    candidateName: string
+    candidateName: string,
+    candidateEmail?: string | null
   ): Promise<SentDetectionResult> {
     const auth = createGoogleOAuthClient(this.oauthConfig);
     if (!auth) {
@@ -36,15 +37,17 @@ export class GmailSentWatcherAdapter {
     }
 
     // Method 2: Fallback Sent-folder check for Gmail web delay in deleting draft IDs.
-    return await this.checkSentFolder(gmail, candidateName);
+    return await this.checkSentFolder(gmail, candidateName, candidateEmail);
   }
 
   private async checkSentFolder(
     gmail: ReturnType<typeof google.gmail>,
-    candidateName: string
+    candidateName: string,
+    candidateEmail?: string | null
   ): Promise<SentDetectionResult> {
     const cleanName = candidateName.trim();
-    if (cleanName.length < 2) return { wasSent: false };
+    const cleanEmail = (candidateEmail ?? '').trim();
+    if (cleanName.length < 2 && !cleanEmail) return { wasSent: false };
 
     const parts = cleanName.split(/\s+/).filter((p) => p.length > 1);
     const firstName = parts[0] ?? '';
@@ -54,8 +57,13 @@ export class GmailSentWatcherAdapter {
     const afterDate = pastDate.toISOString().split('T')[0];
 
     const queries = [
-      `in:sent from:me subject:"${cleanName}" after:${afterDate}`,
-      `in:sent from:me to:"${cleanName}" after:${afterDate}`,
+      ...(cleanEmail ? [`in:sent from:me to:${cleanEmail} after:${afterDate}`] : []),
+      ...(cleanName.length >= 2
+        ? [
+            `in:sent from:me subject:"${cleanName}" after:${afterDate}`,
+            `in:sent from:me to:"${cleanName}" after:${afterDate}`
+          ]
+        : []),
       ...(lastName
         ? [`in:sent from:me subject:"${firstName} ${lastName}" after:${afterDate}`]
         : [])

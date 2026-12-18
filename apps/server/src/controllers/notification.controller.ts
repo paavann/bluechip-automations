@@ -5,6 +5,7 @@ import type {
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import type { StateRepository } from '../repositories/state.repository.js';
+import type { SentWatcherService } from '../services/sent-watcher.service.js';
 
 const ackBodySchema = z.object({
   id: z.string().min(1),
@@ -14,12 +15,15 @@ const ackBodySchema = z.object({
 
 export class NotificationController {
   private readonly stateRepository: StateRepository;
+  private readonly sentWatcher: SentWatcherService;
 
-  constructor(stateRepository: StateRepository) {
+  constructor(stateRepository: StateRepository, sentWatcher: SentWatcherService) {
     this.stateRepository = stateRepository;
+    this.sentWatcher = sentWatcher;
   }
 
   listPending = async (_req: Request, res: Response): Promise<void> => {
+    await this.sentWatcher.checkPendingDrafts();
     const notifications = await this.stateRepository.listJobsByStatus('email_sent');
     const payload: PendingNotificationsResponse = { notifications };
     res.json(payload);

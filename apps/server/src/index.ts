@@ -32,7 +32,7 @@ function bootstrap(): void {
 
   const sentWatcher = new SentWatcherService(sentWatcherAdapter, stateRepository, logger);
   const resumeController = new ResumeController(resumePipeline);
-  const notificationController = new NotificationController(stateRepository);
+  const notificationController = new NotificationController(stateRepository, sentWatcher);
 
   const app = express();
   app.use(cors());

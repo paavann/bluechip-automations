@@ -1,6 +1,9 @@
 export const LINKEDIN_SELECTORS = {
   threadList: '.msg-conversations-container__conversations-list, ul[class*="conversations-list"]',
   threadItem: 'li.msg-conversation-listitem, li[class*="msg-conversation"]',
+  threadClickTarget:
+    '.msg-conversation-listitem__link, .msg-conversations-container__convo-item-link, a[href*="/messaging/thread/"]',
+  messageList: '.msg-s-message-list__list',
   participantNames: [
     'h3.msg-conversation-listitem__participant-names',
     '.msg-conversation-listitem__participant-names',
@@ -9,8 +12,10 @@ export const LINKEDIN_SELECTORS = {
     '[class*="participant-name"]'
   ],
   threadLink: 'a[href*="/messaging/thread/"]',
+  unreadContainer:
+    '.msg-conversation-card__convo-item-container--unread, .msg-conversation-card__message-snippet--unread, [class*="--unread"]',
   unreadBadge:
-    '.msg-conversation-card__unread-count, [class*="unread-count"], [data-test-unread-badge]',
+    '.msg-conversation-card__unread-count, .artdeco-notification-badge--new, [class*="unread-count"], [data-test-unread-badge]',
   unreadAriaLabel: '[aria-label*="unread" i]',
   primaryAttachmentButton: '.msg-s-event-listitem__download-attachment-button',
   attachmentFilename: '.ui-attachment__filename',

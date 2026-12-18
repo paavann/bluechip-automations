@@ -44,7 +44,11 @@ export class SentWatcherService {
 
       let detectedCount = 0;
       for (const job of pendingJobs) {
-        const result = await this.sentWatcher.checkIfDraftWasSent(job.draftId, job.candidateName);
+        const result = await this.sentWatcher.checkIfDraftWasSent(
+          job.draftId,
+          job.candidateName,
+          job.candidateEmail
+        );
         if (!result.wasSent) continue;
 
         await this.stateRepository.updateJobStatus(job.id, 'email_sent', {

@@ -7,7 +7,7 @@ import {
 import { randomDelayMs, sleep } from '../../shared/timing.js';
 import type { NotificationDispatchSummary } from '../../shared/types.js';
 import { sendMessageInActiveThread } from '../dom/message.sender.js';
-import { findConversationThread } from '../dom/thread.reader.js';
+import { findConversationThread, openConversationThread } from '../dom/thread.reader.js';
 
 export async function dispatchLinkedInNotifications(
   jobs: LinkedInNotificationJob[]
@@ -32,8 +32,7 @@ export async function dispatchLinkedInNotifications(
       continue;
     }
 
-    threadEl.click();
-    await sleep(randomDelayMs(2000, 3200));
+    await openConversationThread(threadEl);
 
     const message = buildLinkedInFollowupMessage(job.firstName, job.candidateName);
     const sent = await sendMessageInActiveThread(message);

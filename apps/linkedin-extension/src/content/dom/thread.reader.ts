@@ -1,8 +1,24 @@
-import { sleep } from '../../shared/timing.js';
+import { randomDelayMs, sleep } from '../../shared/timing.js';
 import { LINKEDIN_SELECTORS } from './selectors.js';
 
 export function getVisibleThreads(limit = 15): Element[] {
   return Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem)).slice(0, limit);
+}
+
+export async function openConversationThread(threadEl: Element): Promise<void> {
+  const clickTarget =
+    threadEl.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadClickTarget) ??
+    (threadEl as HTMLElement);
+
+  clickTarget.scrollIntoView({ block: 'nearest' });
+  clickTarget.click();
+  await sleep(randomDelayMs(1500, 2400));
+
+  const msgList = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.messageList);
+  if (msgList) {
+    msgList.scrollTop = msgList.scrollHeight;
+    await sleep(randomDelayMs(1000, 1600));
+  }
 }
 
 export async function findConversationThread(
@@ -93,9 +109,7 @@ export function getThreadId(threadEl: Element, fallbackName: string): string {
 
 export function isThreadUnread(threadEl: Element): boolean {
   if (threadEl.classList.contains('msg-conversation-listitem--unread')) return true;
-
-  const unreadBadge = threadEl.querySelector(LINKEDIN_SELECTORS.unreadBadge);
-  if (unreadBadge && (unreadBadge.textContent ?? '').trim() !== '') return true;
-
+  if (threadEl.querySelector(LINKEDIN_SELECTORS.unreadContainer)) return true;
+  if (threadEl.querySelector(LINKEDIN_SELECTORS.unreadBadge)) return true;
   return Boolean(threadEl.querySelector(LINKEDIN_SELECTORS.unreadAriaLabel));
 }

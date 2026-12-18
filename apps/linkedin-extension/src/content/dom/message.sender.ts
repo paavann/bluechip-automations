@@ -9,13 +9,26 @@ export async function sendMessageInActiveThread(message: string): Promise<boolea
   input.focus();
   await sleep(400);
 
-  // Clear any stale draft text and insert message cleanly via InputEvent.
-  input.textContent = '';
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  await sleep(200);
+  // Select existing editor content without destroying LinkedIn's internal <p> node.
+  const selection = window.getSelection();
+  if (selection) {
+    const range = document.createRange();
+    range.selectNodeContents(input);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
 
-  document.execCommand('insertText', false, message);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
+  const inserted = document.execCommand('insertText', false, message);
+  if (!inserted || (input.textContent ?? '').trim().length === 0) {
+    const p = input.querySelector('p') ?? document.createElement('p');
+    p.textContent = message;
+    if (!p.isConnected) {
+      input.replaceChildren(p);
+    }
+  }
+
+  input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: message }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
   await sleep(800);
 
   const sendBtn = await waitForEnabledSendButton(5000);
@@ -25,7 +38,15 @@ export async function sendMessageInActiveThread(message: string): Promise<boolea
     if (isComposerEmpty(input)) return true;
   }
 
-  return false;
+  // Fallback for LinkedIn Enter-to-send mode.
+  input.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })
+  );
+  input.dispatchEvent(
+    new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })
+  );
+  await sleep(1500);
+  return isComposerEmpty(input);
 }
 
 function findVisibleComposer(): HTMLElement | null {

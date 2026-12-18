@@ -15,7 +15,8 @@ import {
   getThreadCandidateName,
   getThreadId,
   getVisibleThreads,
-  isThreadUnread
+  isThreadUnread,
+  openConversationThread
 } from '../dom/thread.reader.js';
 
 export async function scanMessagingInbox(
@@ -51,8 +52,7 @@ export async function scanMessagingInbox(
     const threadId = getThreadId(threadEl, validName);
 
     scannedThreads++;
-    (threadEl as HTMLElement).click();
-    await sleep(randomDelayMs(2200, 3800));
+    await openConversationThread(threadEl);
 
     const attachments = findAttachmentsInActiveThread();
     if (attachments.length === 0) continue;
