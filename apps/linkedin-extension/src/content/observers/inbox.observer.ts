@@ -3,14 +3,26 @@ import { LINKEDIN_SELECTORS } from '../dom/selectors.js';
 
 export function startInboxObserver(shouldIgnoreMutations: () => boolean): void {
   const attach = (): boolean => {
+    if (!chrome.runtime?.id) return true;
+
     const listEl = document.querySelector(LINKEDIN_SELECTORS.threadList);
     if (!listEl) return false;
 
     const observer = new MutationObserver(() => {
+      if (!chrome.runtime?.id) {
+        observer.disconnect();
+        return;
+      }
       if (shouldIgnoreMutations()) return;
-      void chrome.runtime
-        .sendMessage({ type: 'CONVERSATION_LIST_ACTIVITY' } satisfies ExtensionMessage)
-        .catch(() => undefined);
+
+      try {
+        void chrome.runtime
+          .sendMessage({ type: 'CONVERSATION_LIST_ACTIVITY' } satisfies ExtensionMessage)
+          .catch(() => undefined);
+      } catch {
+        // Old content script context was invalidated after extension reload.
+        observer.disconnect();
+      }
     });
 
     observer.observe(listEl, { childList: true, subtree: true });
@@ -21,7 +33,7 @@ export function startInboxObserver(shouldIgnoreMutations: () => boolean): void {
 
   // LinkedIn mounts the conversation list asynchronously after document_idle.
   const retryTimer = window.setInterval(() => {
-    if (attach()) {
+    if (!chrome.runtime?.id || attach()) {
       window.clearInterval(retryTimer);
     }
   }, 1500);
