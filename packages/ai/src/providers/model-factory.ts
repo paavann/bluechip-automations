@@ -8,6 +8,7 @@ import type { AiProviderConfig } from '../types.js';
 
 const OPENROUTER_DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
 const LITELLM_DEFAULT_BASE_URL = 'http://localhost:4000/v1';
+const NVIDIA_DEFAULT_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 
 export function hasUsableAiCredentials(config: AiProviderConfig | null): config is AiProviderConfig {
   if (!config) return false;
@@ -58,6 +59,16 @@ export function createLanguageModel(config: AiProviderConfig): LanguageModel {
         baseURL: config.baseUrl || OPENROUTER_DEFAULT_BASE_URL
       });
       return openrouter(config.model);
+    }
+
+    case 'nvidia':
+    case 'nvidia_nim': {
+      const nvidia = createOpenAICompatible({
+        name: 'nvidia',
+        apiKey: config.apiKey,
+        baseURL: config.baseUrl || NVIDIA_DEFAULT_BASE_URL
+      });
+      return nvidia(config.model);
     }
 
     case 'litellm':

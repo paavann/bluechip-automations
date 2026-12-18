@@ -13,6 +13,8 @@ const AI_PROVIDERS = [
   'groq',
   'openrouter',
   'litellm',
+  'nvidia',
+  'nvidia_nim',
   'openai-compatible'
 ] as const satisfies readonly AiProviderName[];
 

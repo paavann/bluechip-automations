@@ -5,6 +5,8 @@ export type AiProviderName =
   | 'groq'
   | 'openrouter'
   | 'litellm'
+  | 'nvidia'
+  | 'nvidia_nim'
   | 'openai-compatible';
 
 export interface AiProviderConfig {
