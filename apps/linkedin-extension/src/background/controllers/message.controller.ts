@@ -8,7 +8,11 @@ import {
   updateSettings
 } from '../../shared/storage.js';
 import type { ExtensionMessage, PopupStateResponse } from '../../shared/types.js';
-import { scheduleDebouncedActivityAlarm, scheduleNextPollAlarm } from '../services/alarm.service.js';
+import {
+  ensurePollAlarmExists,
+  scheduleDebouncedActivityAlarm,
+  scheduleNextPollAlarm
+} from '../services/alarm.service.js';
 import {
   checkBackendHealth,
   flushPendingQueue,
@@ -25,6 +29,7 @@ export async function handleRuntimeMessage(
   switch (message.type) {
     case 'CONTENT_READY': {
       const settings = await getSettings();
+      await ensurePollAlarmExists();
       if (sender.tab) {
         await keepTabAwake(sender.tab);
       }
@@ -114,6 +119,7 @@ export async function handleRuntimeMessage(
     }
 
     case 'GET_POPUP_STATE': {
+      await ensurePollAlarmExists();
       const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
       const backendHealthy = await checkBackendHealth(settings.serverUrl);
       const response: PopupStateResponse = { settings, state, backendHealthy };

@@ -5,8 +5,8 @@ import {
   setScanLocked,
   updateRuntimeState
 } from '../../shared/storage.js';
+import { randomDelayMs, sleep } from '../../shared/timing.js';
 import type { ExtensionMessage, ScanSummary } from '../../shared/types.js';
-import { scheduleNextPollAlarm } from './alarm.service.js';
 import { flushPendingQueue } from './backend.service.js';
 import { dispatchPendingNotifications } from './notification.service.js';
 import {
@@ -27,6 +27,11 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
 
   await setScanLocked(true);
   try {
+    // Small randomized pre-scan jitter on background alarms so requests don't fire on an exact tick.
+    if (trigger === 'alarm') {
+      await sleep(randomDelayMs(1000, 12_000));
+    }
+
     await flushPendingQueue();
 
     const tab = await ensureMessagingTabReady(trigger !== 'activity');
@@ -41,21 +46,24 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
 
     const summary = await sendMessageToTabWithInjectFallback<ScanSummary>(tab.id, message);
 
-    if (!summary) {
-      await updateRuntimeState((curr) => ({
-        ...curr,
-        lastScanAt: new Date().toISOString(),
-        lastResult: 'LinkedIn tab not ready yet'
-      }));
-      return null;
-    }
-
-    if (summary.pausedReason) {
+    if (summary?.pausedReason) {
       await pauseForAuthWall(summary.pausedReason);
       return summary;
     }
 
     const notifiedCount = await dispatchPendingNotifications(tab.id);
+
+    if (!summary) {
+      await updateRuntimeState((curr) => ({
+        ...curr,
+        lastScanAt: new Date().toISOString(),
+        lastResult:
+          notifiedCount > 0
+            ? `Notified ${notifiedCount} • inbox tab still loading`
+            : 'LinkedIn tab not ready yet'
+      }));
+      return null;
+    }
 
     await updateRuntimeState((curr) => ({
       ...curr,
@@ -67,9 +75,6 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
   } finally {
     await setScanLocked(false);
     await refreshBadge();
-    if (trigger === 'alarm') {
-      await scheduleNextPollAlarm();
-    }
   }
 }
 

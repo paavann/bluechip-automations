@@ -5,6 +5,7 @@ import { handleRuntimeMessage } from './controllers/message.controller.js';
 import {
   DEBOUNCE_ALARM_NAME,
   POLL_ALARM_NAME,
+  ensurePollAlarmExists,
   scheduleNextPollAlarm
 } from './services/alarm.service.js';
 import { handleDownloadCreated } from './services/download.service.js';
@@ -18,9 +19,13 @@ import {
 // Register all MV3 event listeners synchronously at the top level.
 
 chrome.runtime.onInstalled.addListener(async () => {
-  await getSettings();
+  const settings = await getSettings();
   await getRuntimeState();
-  await scheduleNextPollAlarm();
+  await scheduleNextPollAlarm(settings);
+  if (settings.enabled) {
+    await ensureMessagingTabReady(true);
+    await runScan('alarm');
+  }
   await refreshBadge();
 });
 
@@ -35,6 +40,7 @@ chrome.runtime.onStartup.addListener(async () => {
 });
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  await ensurePollAlarmExists();
   if (alarm.name === POLL_ALARM_NAME) {
     await runScan('alarm');
   } else if (alarm.name === DEBOUNCE_ALARM_NAME) {

@@ -10,13 +10,23 @@ export async function scheduleNextPollAlarm(settings?: ExtensionSettings): Promi
 
   if (!activeSettings.enabled) return;
 
-  // Add 0-90 seconds of random jitter so polling never fires at an exact robotic cadence.
-  const jitterMinutes = Math.random() * 1.5;
+  // Use a recurring periodInMinutes alarm so polling can never stop permanently if a single cycle aborts.
   await chrome.alarms.create(POLL_ALARM_NAME, {
-    delayInMinutes: activeSettings.pollIntervalMinutes + jitterMinutes
+    delayInMinutes: activeSettings.pollIntervalMinutes,
+    periodInMinutes: activeSettings.pollIntervalMinutes
   });
 }
 
+export async function ensurePollAlarmExists(): Promise<void> {
+  const settings = await getSettings();
+  if (!settings.enabled) return;
+
+  const existing = await chrome.alarms.get(POLL_ALARM_NAME);
+  if (!existing) {
+    await scheduleNextPollAlarm(settings);
+  }
+}
+
 export async function scheduleDebouncedActivityAlarm(): Promise<void> {
-  await chrome.alarms.create(DEBOUNCE_ALARM_NAME, { delayInMinutes: 0.2 });
+  await chrome.alarms.create(DEBOUNCE_ALARM_NAME, { delayInMinutes: 0.25 });
 }
