@@ -85,6 +85,9 @@ function formatScanResult(summary: ScanSummary, notifiedCount: number): string {
   } else {
     parts.push(`Checked ${summary.scannedThreads} thread(s)`);
   }
+  if (summary.failedCount && summary.failedCount > 0) {
+    parts.push(`${summary.failedCount} failed (${summary.lastError ?? 'see console'})`);
+  }
   if (notifiedCount > 0) {
     parts.push(`notified ${notifiedCount}`);
   }

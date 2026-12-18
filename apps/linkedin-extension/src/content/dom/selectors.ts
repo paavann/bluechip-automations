@@ -3,6 +3,8 @@ export const LINKEDIN_SELECTORS = {
   threadItem: 'li.msg-conversation-listitem, li[class*="msg-conversation"]',
   threadClickTarget:
     '.msg-conversation-listitem__link, .msg-conversations-container__convo-item-link, a[href*="/messaging/thread/"]',
+  activeThreadHeader:
+    '.msg-entity-lockup__entity-title, .msg-thread__link-to-profile, h2.msg-overlay-bubble-header__title, .msg-title-bar__title',
   messageList: '.msg-s-message-list__list',
   participantNames: [
     'h3.msg-conversation-listitem__participant-names',

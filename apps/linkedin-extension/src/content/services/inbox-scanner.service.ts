@@ -40,6 +40,8 @@ export async function scanMessagingInbox(
   let scannedThreads = 0;
   let capturedCount = 0;
   let skippedCount = 0;
+  let failedCount = 0;
+  let lastError: string | null = null;
 
   for (const threadEl of targetThreads) {
     const candidateName = getThreadCandidateName(threadEl);
@@ -52,9 +54,10 @@ export async function scanMessagingInbox(
     const threadId = getThreadId(threadEl, validName);
 
     scannedThreads++;
-    await openConversationThread(threadEl);
+    await openConversationThread(threadEl, validName);
 
     const attachments = findAttachmentsInActiveThread();
+    console.info(`[ResumeWatcher] ${validName}: found ${attachments.length} attachment(s)`);
     if (attachments.length === 0) continue;
 
     const candidateKeys = attachments.map((att) =>
@@ -73,7 +76,12 @@ export async function scanMessagingInbox(
       }
 
       const extracted = await extractAttachmentBytes(att, validName, threadId);
-      if (!extracted.success || !extracted.fileBase64) continue;
+      if (!extracted.success || !extracted.fileBase64) {
+        failedCount++;
+        lastError = `${validName}: ${extracted.error ?? 'download failed'}`;
+        console.warn(`[ResumeWatcher] ${lastError}`);
+        break;
+      }
 
       const candidatePayload: CapturedResumeCandidate = {
         candidateName: validName,
@@ -94,6 +102,10 @@ export async function scanMessagingInbox(
       if (submitResp?.success || submitResp?.status === 'duplicate') {
         processedSet.add(dedupKey);
         capturedCount++;
+      } else {
+        failedCount++;
+        lastError = `${validName}: ${submitResp?.error ?? submitResp?.message ?? 'submit failed'}`;
+        console.warn(`[ResumeWatcher] ${lastError}`);
       }
       break;
     }
@@ -101,7 +113,7 @@ export async function scanMessagingInbox(
     await sleep(randomDelayMs(1500, 3000));
   }
 
-  return { scannedThreads, capturedCount, skippedCount };
+  return { scannedThreads, capturedCount, skippedCount, failedCount, lastError };
 }
 
 async function syncKnownProcessedKeys(

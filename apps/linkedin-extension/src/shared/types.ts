@@ -34,6 +34,8 @@ export interface ScanSummary {
   scannedThreads: number;
   capturedCount: number;
   skippedCount: number;
+  failedCount?: number;
+  lastError?: string | null;
   pausedReason?: string | null;
 }
 

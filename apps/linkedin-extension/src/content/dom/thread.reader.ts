@@ -5,20 +5,55 @@ export function getVisibleThreads(limit = 15): Element[] {
   return Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem)).slice(0, limit);
 }
 
-export async function openConversationThread(threadEl: Element): Promise<void> {
+export async function openConversationThread(
+  threadEl: Element,
+  expectedCandidateName?: string
+): Promise<void> {
+  const previousHeader = getActiveThreadHeaderText();
   const clickTarget =
     threadEl.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadClickTarget) ??
     (threadEl as HTMLElement);
 
   clickTarget.scrollIntoView({ block: 'nearest' });
   clickTarget.click();
-  await sleep(randomDelayMs(1500, 2400));
+
+  await waitForThreadToLoad(expectedCandidateName, previousHeader);
 
   const msgList = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.messageList);
   if (msgList) {
+    // Scroll slightly up then to bottom so LinkedIn renders older attachment cards.
+    msgList.scrollTop = Math.max(0, msgList.scrollTop - 400);
+    await sleep(400);
     msgList.scrollTop = msgList.scrollHeight;
     await sleep(randomDelayMs(1000, 1600));
   }
+}
+
+function getActiveThreadHeaderText(): string {
+  const headerEl = document.querySelector(LINKEDIN_SELECTORS.activeThreadHeader);
+  return (headerEl?.textContent ?? '').trim().toLowerCase();
+}
+
+async function waitForThreadToLoad(
+  expectedCandidateName: string | undefined,
+  previousHeader: string
+): Promise<void> {
+  const firstWord = (expectedCandidateName ?? '').trim().toLowerCase().split(/\s+/)[0] ?? '';
+  const startedAt = Date.now();
+
+  while (Date.now() - startedAt < 6500) {
+    const currentHeader = getActiveThreadHeaderText();
+    const matchedExpected = firstWord.length >= 2 && currentHeader.includes(firstWord);
+    const changedHeader = Boolean(currentHeader && currentHeader !== previousHeader);
+
+    if (matchedExpected || changedHeader) {
+      await sleep(randomDelayMs(800, 1300));
+      return;
+    }
+    await sleep(300);
+  }
+
+  await sleep(randomDelayMs(1000, 1500));
 }
 
 export async function findConversationThread(

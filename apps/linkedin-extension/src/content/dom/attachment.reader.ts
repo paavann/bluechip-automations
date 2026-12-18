@@ -20,7 +20,13 @@ export function findAttachmentsInActiveThread(): DiscoveredAttachment[] {
 
   for (const btn of primaryButtons) {
     const nameEl = btn.querySelector(LINKEDIN_SELECTORS.attachmentFilename);
-    const fileName = (nameEl?.textContent ?? btn.textContent ?? '').trim();
+    const rawText = (
+      nameEl?.textContent ??
+      btn.getAttribute('aria-label') ??
+      btn.textContent ??
+      ''
+    ).trim();
+    const fileName = extractResumeFilename(rawText) ?? rawText;
     const mimeType = inferMimeType(fileName);
 
     if (!fileName || !isSupportedResumeFile(fileName, mimeType)) continue;
@@ -128,6 +134,11 @@ export async function extractAttachmentBytes(
   }
 
   return captured;
+}
+
+function extractResumeFilename(text: string): string | null {
+  const match = text.match(/([^\n\r/\\]+\.(?:pdf|docx))/i);
+  return match?.[1]?.trim() ?? null;
 }
 
 function inferMimeType(fileName: string): string {

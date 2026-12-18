@@ -60,9 +60,11 @@ export async function handleDownloadCreated(item: chrome.downloads.DownloadItem)
       sizeBytes: buffer.byteLength
     });
   } catch (err) {
+    const host = safeHostname(downloadUrl);
+    const reason = err instanceof Error ? err.message : 'Download capture failed';
     await setCapturedDownload({
       success: false,
-      error: err instanceof Error ? err.message : 'Download capture failed'
+      error: `${reason}${host ? ` (${host})` : ''}`
     });
   }
 }
@@ -85,9 +87,13 @@ export async function waitForCapturedDownload(
 }
 
 function isLinkedInAttachmentUrl(url: string): boolean {
-  return (
-    url.includes('linkedin.com') ||
-    url.includes('licdn.com') ||
-    url.startsWith('blob:https://www.linkedin.com')
-  );
+  return url.startsWith('https://') || url.startsWith('blob:https://www.linkedin.com');
+}
+
+function safeHostname(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
 }
