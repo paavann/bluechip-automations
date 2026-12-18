@@ -85,6 +85,27 @@ export async function keepTabAwake(tab: chrome.tabs.Tab): Promise<void> {
   await chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => undefined);
 }
 
+export async function sendMessageToTabWithInjectFallback<TResponse>(
+  tabId: number,
+  message: unknown
+): Promise<TResponse | null> {
+  try {
+    return (await chrome.tabs.sendMessage(tabId, message)) as TResponse;
+  } catch {
+    // Tab may have been open before extension install/reload or before document_idle finished.
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: ['content.js']
+      });
+      await sleep(400);
+      return (await chrome.tabs.sendMessage(tabId, message)) as TResponse;
+    } catch {
+      return null;
+    }
+  }
+}
+
 async function findLinkedInMessagingTab(): Promise<chrome.tabs.Tab | null> {
   const messagingTabs = await chrome.tabs.query({ url: LINKEDIN_URLS.MESSAGING_MATCH });
   const pinnedMessaging = messagingTabs.find((t) => t.pinned) ?? messagingTabs[0];

@@ -5,58 +5,65 @@ import { startInboxObserver } from './observers/inbox.observer.js';
 import { scanMessagingInbox } from './services/inbox-scanner.service.js';
 import { dispatchLinkedInNotifications } from './services/notifier.service.js';
 
+const WATCHER_INIT_KEY = '__bluechipLinkedInWatcherInitialized';
+const globalScope = globalThis as unknown as Record<string, unknown>;
+
 let isScanning = false;
 
-chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
-  (async () => {
-    switch (message.type) {
-      case 'SCAN_MESSAGES': {
-        isScanning = true;
-        try {
-          const summary = await scanMessagingInbox(message.unreadOnly, message.processedKeys);
-          sendResponse(summary);
-        } finally {
-          isScanning = false;
+if (!globalScope[WATCHER_INIT_KEY]) {
+  globalScope[WATCHER_INIT_KEY] = true;
+
+  chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
+    (async () => {
+      switch (message.type) {
+        case 'SCAN_MESSAGES': {
+          isScanning = true;
+          try {
+            const summary = await scanMessagingInbox(message.unreadOnly, message.processedKeys);
+            sendResponse(summary);
+          } finally {
+            isScanning = false;
+          }
+          return;
         }
-        return;
-      }
 
-      case 'SEND_LINKEDIN_NOTIFICATIONS': {
-        isScanning = true;
-        try {
-          const summary = await dispatchLinkedInNotifications(message.jobs);
-          sendResponse(summary);
-        } finally {
-          isScanning = false;
+        case 'SEND_LINKEDIN_NOTIFICATIONS': {
+          isScanning = true;
+          try {
+            const summary = await dispatchLinkedInNotifications(message.jobs);
+            sendResponse(summary);
+          } finally {
+            isScanning = false;
+          }
+          return;
         }
-        return;
-      }
 
-      case 'FETCH_BLOB_URL': {
-        const result = await fetchUrlAsBase64(message.url);
-        sendResponse(result);
-        return;
-      }
+        case 'FETCH_BLOB_URL': {
+          const result = await fetchUrlAsBase64(message.url);
+          sendResponse(result);
+          return;
+        }
 
-      default:
-        sendResponse({ ok: false });
-    }
-  })().catch((err) => {
-    sendResponse({
-      success: false,
-      error: err instanceof Error ? err.message : 'Content script error'
+        default:
+          sendResponse({ ok: false });
+      }
+    })().catch((err) => {
+      sendResponse({
+        success: false,
+        error: err instanceof Error ? err.message : 'Content script error'
+      });
     });
+
+    return true;
   });
 
-  return true;
-});
-
-if (LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(window.location.href)) {
-  void chrome.runtime.sendMessage({
-    type: 'REPORT_AUTH_WALL',
-    reason: 'LinkedIn requires login or security checkpoint verification.'
-  } satisfies ExtensionMessage);
-} else {
-  startInboxObserver(() => isScanning);
-  void chrome.runtime.sendMessage({ type: 'CONTENT_READY' } satisfies ExtensionMessage);
+  if (LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(window.location.href)) {
+    void chrome.runtime.sendMessage({
+      type: 'REPORT_AUTH_WALL',
+      reason: 'LinkedIn requires login or security checkpoint verification.'
+    } satisfies ExtensionMessage);
+  } else {
+    startInboxObserver(() => isScanning);
+    void chrome.runtime.sendMessage({ type: 'CONTENT_READY' } satisfies ExtensionMessage);
+  }
 }

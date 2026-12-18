@@ -1,7 +1,7 @@
 import { getSettings, updateRuntimeState } from '../../shared/storage.js';
 import type { ExtensionMessage, NotificationDispatchSummary } from '../../shared/types.js';
 import { acknowledgeNotification, fetchPendingNotifications } from './backend.service.js';
-import { pauseForAuthWall } from './tab.service.js';
+import { pauseForAuthWall, sendMessageToTabWithInjectFallback } from './tab.service.js';
 
 export async function dispatchPendingNotifications(tabId: number): Promise<number> {
   const settings = await getSettings();
@@ -15,9 +15,10 @@ export async function dispatchPendingNotifications(tabId: number): Promise<numbe
     jobs
   };
 
-  const dispatchResult = (await chrome.tabs
-    .sendMessage(tabId, message)
-    .catch(() => null)) as NotificationDispatchSummary | null;
+  const dispatchResult = await sendMessageToTabWithInjectFallback<NotificationDispatchSummary>(
+    tabId,
+    message
+  );
 
   if (!dispatchResult) return 0;
 

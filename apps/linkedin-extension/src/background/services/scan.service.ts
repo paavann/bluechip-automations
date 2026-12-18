@@ -9,7 +9,12 @@ import type { ExtensionMessage, ScanSummary } from '../../shared/types.js';
 import { scheduleNextPollAlarm } from './alarm.service.js';
 import { flushPendingQueue } from './backend.service.js';
 import { dispatchPendingNotifications } from './notification.service.js';
-import { ensureMessagingTabReady, pauseForAuthWall, refreshBadge } from './tab.service.js';
+import {
+  ensureMessagingTabReady,
+  pauseForAuthWall,
+  refreshBadge,
+  sendMessageToTabWithInjectFallback
+} from './tab.service.js';
 
 export type ScanTrigger = 'alarm' | 'manual' | 'activity';
 
@@ -34,9 +39,7 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
       processedKeys: latestState.processedKeys
     };
 
-    const summary = (await chrome.tabs
-      .sendMessage(tab.id, message)
-      .catch(() => null)) as ScanSummary | null;
+    const summary = await sendMessageToTabWithInjectFallback<ScanSummary>(tab.id, message);
 
     if (!summary) {
       await updateRuntimeState((curr) => ({
