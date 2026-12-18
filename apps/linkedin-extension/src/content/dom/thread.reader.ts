@@ -1,8 +1,66 @@
+import { isLinkedInTimestampWithinMaxAge } from '@bluechip-automations/shared';
 import { randomDelayMs, sleep } from '../../shared/timing.js';
 import { LINKEDIN_SELECTORS } from './selectors.js';
 
 export function getVisibleThreads(limit = 15): Element[] {
   return Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem)).slice(0, limit);
+}
+
+export function getThreadTimestamp(threadEl: Element): string | null {
+  const timeEl = threadEl.querySelector(LINKEDIN_SELECTORS.threadTimestamp);
+  const text = (timeEl?.textContent ?? '').trim().replace(/\s+/g, ' ');
+  return text.length > 0 ? text : null;
+}
+
+/**
+ * Loads and returns conversation threads within `maxAgeDays`, stopping sidebar scrolling as soon
+ * as a thread older than `maxAgeDays` is visible (so multi-month history is never scraped).
+ */
+export async function collectRecentThreads(
+  maxAgeDays: number,
+  unreadOnly: boolean,
+  maxResultCount = 25
+): Promise<Element[]> {
+  const listEl = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadList);
+  const now = new Date();
+
+  if (listEl) {
+    for (let scroll = 0; scroll < 3; scroll++) {
+      const current = Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem));
+      const lastThread = current[current.length - 1];
+      if (!lastThread) break;
+
+      const lastTimestamp = getThreadTimestamp(lastThread);
+      if (!isLinkedInTimestampWithinMaxAge(lastTimestamp, maxAgeDays, now)) {
+        break;
+      }
+
+      const prevHeight = listEl.scrollHeight;
+      listEl.scrollTop = listEl.scrollHeight;
+      await sleep(900);
+      if (listEl.scrollHeight === prevHeight) break;
+    }
+
+    // Reset scroll back to top cleanly after collecting recent threads.
+    listEl.scrollTop = 0;
+  }
+
+  const allLoaded = Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem));
+  const eligible: Element[] = [];
+
+  for (const threadEl of allLoaded) {
+    const timestamp = getThreadTimestamp(threadEl);
+    if (!isLinkedInTimestampWithinMaxAge(timestamp, maxAgeDays, now)) {
+      continue;
+    }
+    if (unreadOnly && !isThreadUnread(threadEl)) {
+      continue;
+    }
+    eligible.push(threadEl);
+    if (eligible.length >= maxResultCount) break;
+  }
+
+  return eligible;
 }
 
 export async function openConversationThread(

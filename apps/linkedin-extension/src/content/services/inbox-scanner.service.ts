@@ -1,5 +1,6 @@
 import {
   LINKEDIN_URLS,
+  MAX_THREAD_AGE_DAYS,
   buildResumeDedupKey,
   isValidCandidateName,
   type CapturedResumeCandidate,
@@ -12,10 +13,9 @@ import {
   findAttachmentsInActiveThread
 } from '../dom/attachment.reader.js';
 import {
+  collectRecentThreads,
   getThreadCandidateName,
   getThreadId,
-  getVisibleThreads,
-  isThreadUnread,
   openConversationThread
 } from '../dom/thread.reader.js';
 
@@ -33,9 +33,7 @@ export async function scanMessagingInbox(
   }
 
   const processedSet = new Set(initialProcessedKeys);
-  const targetThreads = getVisibleThreads(15).filter((el) =>
-    unreadOnly ? isThreadUnread(el) : true
-  );
+  const targetThreads = await collectRecentThreads(MAX_THREAD_AGE_DAYS, unreadOnly, 25);
 
   let scannedThreads = 0;
   let capturedCount = 0;
