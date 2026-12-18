@@ -8,7 +8,7 @@ import {
 import { sleep } from '../../shared/timing.js';
 import type { CapturedDownloadResult, ExtensionMessage } from '../../shared/types.js';
 
-const CAPTURE_TTL_MS = 20_000;
+const CAPTURE_TTL_MS = 25_000;
 
 export async function handleDownloadCreated(item: chrome.downloads.DownloadItem): Promise<void> {
   const pending = await getPendingCapture();
@@ -20,17 +20,64 @@ export async function handleDownloadCreated(item: chrome.downloads.DownloadItem)
   }
 
   const downloadUrl = item.finalUrl || item.url;
-  if (!downloadUrl || !isLinkedInAttachmentUrl(downloadUrl)) return;
+  console.info('[ResumeWatcher] Download created:', {
+    id: item.id,
+    url: item.url,
+    finalUrl: item.finalUrl,
+    mime: item.mime
+  });
+
+  if (!downloadUrl) {
+    // Wait briefly for onChanged or Chrome to populate url/finalUrl.
+    return;
+  }
+
+  await captureFromDownloadItem(item.id, downloadUrl, pending.tabId);
+}
+
+export async function handleDownloadChanged(delta: chrome.downloads.DownloadDelta): Promise<void> {
+  const pending = await getPendingCapture();
+  if (!pending) return;
+
+  if (Date.now() - pending.armedAt > CAPTURE_TTL_MS) {
+    await setPendingCapture(null);
+    return;
+  }
+
+  const updatedUrl = delta.finalUrl?.current || delta.url?.current;
+  if (!updatedUrl) return;
+
+  console.info('[ResumeWatcher] Download URL resolved via onChanged:', {
+    id: delta.id,
+    updatedUrl
+  });
+
+  await captureFromDownloadItem(delta.id, updatedUrl, pending.tabId);
+}
+
+async function captureFromDownloadItem(
+  downloadId: number,
+  downloadUrl: string,
+  tabId: number
+): Promise<void> {
+  if (!isLinkedInAttachmentUrl(downloadUrl)) {
+    await setPendingCapture(null);
+    await setCapturedDownload({
+      success: false,
+      error: `Unexpected download URL: ${safeSchemeAndHost(downloadUrl)}`
+    });
+    return;
+  }
 
   // Cancel & erase Chrome's native download so ~/Downloads stays clean.
-  await chrome.downloads.cancel(item.id).catch(() => undefined);
-  await chrome.downloads.erase({ id: item.id }).catch(() => undefined);
+  await chrome.downloads.cancel(downloadId).catch(() => undefined);
+  await chrome.downloads.erase({ id: downloadId }).catch(() => undefined);
   await setPendingCapture(null);
 
   try {
     if (downloadUrl.startsWith('blob:')) {
       const blobResult = (await chrome.tabs
-        .sendMessage(pending.tabId, {
+        .sendMessage(tabId, {
           type: 'FETCH_BLOB_URL',
           url: downloadUrl
         } satisfies ExtensionMessage)
@@ -46,7 +93,7 @@ export async function handleDownloadCreated(item: chrome.downloads.DownloadItem)
     if (!res.ok) {
       await setCapturedDownload({
         success: false,
-        error: `Download fetch failed with HTTP ${res.status}`
+        error: `Download fetch failed with HTTP ${res.status} (${safeHostname(downloadUrl)})`
       });
       return;
     }
@@ -70,7 +117,7 @@ export async function handleDownloadCreated(item: chrome.downloads.DownloadItem)
 }
 
 export async function waitForCapturedDownload(
-  timeoutMs = 15_000
+  timeoutMs = 20_000
 ): Promise<CapturedDownloadResult> {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
@@ -95,5 +142,14 @@ function safeHostname(url: string): string {
     return new URL(url).hostname;
   } catch {
     return '';
+  }
+}
+
+function safeSchemeAndHost(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.hostname}`;
+  } catch {
+    return url.slice(0, 40);
   }
 }

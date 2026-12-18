@@ -8,7 +8,10 @@ import {
   ensurePollAlarmExists,
   scheduleNextPollAlarm
 } from './services/alarm.service.js';
-import { handleDownloadCreated } from './services/download.service.js';
+import {
+  handleDownloadChanged,
+  handleDownloadCreated
+} from './services/download.service.js';
 import { runScan } from './services/scan.service.js';
 import {
   ensureMessagingTabReady,
@@ -69,6 +72,10 @@ chrome.tabs.onUpdated.addListener(async (_tabId, changeInfo, tab) => {
 
 chrome.downloads.onCreated.addListener((item) => {
   void handleDownloadCreated(item);
+});
+
+chrome.downloads.onChanged.addListener((delta) => {
+  void handleDownloadChanged(delta);
 });
 
 chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {

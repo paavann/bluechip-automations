@@ -19,6 +19,7 @@ export const LINKEDIN_SELECTORS = {
   unreadBadge:
     '.msg-conversation-card__unread-count, .artdeco-notification-badge--new, [class*="unread-count"], [data-test-unread-badge]',
   unreadAriaLabel: '[aria-label*="unread" i]',
+  activeThreadPane: '.msg-thread, main .msg-s-message-list__list',
   primaryAttachmentButton: '.msg-s-event-listitem__download-attachment-button',
   attachmentFilename: '.ui-attachment__filename',
   fallbackAttachmentTriggers:

@@ -13,12 +13,15 @@ export interface DiscoveredAttachment {
 export function findAttachmentsInActiveThread(): DiscoveredAttachment[] {
   const discovered: DiscoveredAttachment[] = [];
   const seenFiles = new Set<string>();
+  const scopeRoot: ParentNode =
+    document.querySelector(LINKEDIN_SELECTORS.activeThreadPane) ?? document;
 
-  const primaryButtons = document.querySelectorAll<HTMLElement>(
+  const primaryButtons = scopeRoot.querySelectorAll<HTMLElement>(
     LINKEDIN_SELECTORS.primaryAttachmentButton
   );
 
   for (const btn of primaryButtons) {
+    if (btn.offsetParent === null) continue;
     const nameEl = btn.querySelector(LINKEDIN_SELECTORS.attachmentFilename);
     const rawText = (
       nameEl?.textContent ??
@@ -46,11 +49,12 @@ export function findAttachmentsInActiveThread(): DiscoveredAttachment[] {
 
   if (discovered.length > 0) return discovered;
 
-  const fallbackTriggers = document.querySelectorAll<HTMLElement>(
+  const fallbackTriggers = scopeRoot.querySelectorAll<HTMLElement>(
     LINKEDIN_SELECTORS.fallbackAttachmentTriggers
   );
 
   for (const el of fallbackTriggers) {
+    if (el.offsetParent === null) continue;
     const contextText =
       el.getAttribute('download') ||
       el.getAttribute('aria-label') ||
@@ -122,11 +126,13 @@ export async function extractAttachmentBytes(
     }
   } satisfies ExtensionMessage);
 
+  attachment.triggerEl.scrollIntoView({ block: 'center' });
+  await new Promise((resolve) => setTimeout(resolve, 250));
   attachment.triggerEl.click();
 
   const captured = (await chrome.runtime.sendMessage({
     type: 'WAIT_CAPTURED_DOWNLOAD',
-    timeoutMs: 15_000
+    timeoutMs: 20_000
   } satisfies ExtensionMessage)) as CapturedDownloadResult;
 
   if (!captured?.success) {
