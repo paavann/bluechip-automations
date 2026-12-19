@@ -8,22 +8,40 @@ const rootDir = path.resolve(__dirname, '..');
 const srcDir = path.join(rootDir, 'src');
 const publicDir = path.join(rootDir, 'public');
 const distDir = path.join(rootDir, 'dist');
+const stagingDir = path.join(rootDir, 'dist.tmp');
 
 const isWatch = process.argv.includes('--watch');
 
-function copyStaticFiles() {
-  fs.mkdirSync(distDir, { recursive: true });
+function copyStaticFiles(targetDir) {
+  fs.mkdirSync(targetDir, { recursive: true });
   for (const file of ['manifest.json', 'popup.html', 'popup.css']) {
     const src = path.join(publicDir, file);
-    const dest = path.join(distDir, file);
+    const dest = path.join(targetDir, file);
     fs.copyFileSync(src, dest);
   }
 }
 
-async function build() {
-  fs.rmSync(distDir, { recursive: true, force: true });
-  copyStaticFiles();
+function getBuildEntries(targetDir) {
+  return [
+    {
+      entryPoints: [path.join(srcDir, 'background', 'index.ts')],
+      format: 'esm',
+      outfile: path.join(targetDir, 'background.js')
+    },
+    {
+      entryPoints: [path.join(srcDir, 'content', 'index.ts')],
+      format: 'iife',
+      outfile: path.join(targetDir, 'content.js')
+    },
+    {
+      entryPoints: [path.join(srcDir, 'popup', 'index.ts')],
+      format: 'esm',
+      outfile: path.join(targetDir, 'popup.js')
+    }
+  ];
+}
 
+async function build() {
   const commonOptions = {
     bundle: true,
     sourcemap: true,
@@ -32,52 +50,33 @@ async function build() {
   };
 
   if (isWatch) {
-    const contexts = await Promise.all([
-      esbuild.context({
-        ...commonOptions,
-        entryPoints: [path.join(srcDir, 'background', 'index.ts')],
-        format: 'esm',
-        outfile: path.join(distDir, 'background.js')
-      }),
-      esbuild.context({
-        ...commonOptions,
-        entryPoints: [path.join(srcDir, 'content', 'index.ts')],
-        format: 'iife',
-        outfile: path.join(distDir, 'content.js')
-      }),
-      esbuild.context({
-        ...commonOptions,
-        entryPoints: [path.join(srcDir, 'popup', 'index.ts')],
-        format: 'esm',
-        outfile: path.join(distDir, 'popup.js')
-      })
-    ]);
-
+    fs.rmSync(distDir, { recursive: true, force: true });
+    copyStaticFiles(distDir);
+    const contexts = await Promise.all(
+      getBuildEntries(distDir).map((entry) =>
+        esbuild.context({ ...commonOptions, ...entry })
+      )
+    );
     await Promise.all(contexts.map((ctx) => ctx.watch()));
     console.log('Watching linkedin-extension for changes...');
     return;
   }
 
-  await Promise.all([
-    esbuild.build({
-      ...commonOptions,
-      entryPoints: [path.join(srcDir, 'background', 'index.ts')],
-      format: 'esm',
-      outfile: path.join(distDir, 'background.js')
-    }),
-    esbuild.build({
-      ...commonOptions,
-      entryPoints: [path.join(srcDir, 'content', 'index.ts')],
-      format: 'iife',
-      outfile: path.join(distDir, 'content.js')
-    }),
-    esbuild.build({
-      ...commonOptions,
-      entryPoints: [path.join(srcDir, 'popup', 'index.ts')],
-      format: 'esm',
-      outfile: path.join(distDir, 'popup.js')
-    })
-  ]);
+  // Build into a staging folder first so a failed build never leaves dist/ broken on a client PC.
+  fs.rmSync(stagingDir, { recursive: true, force: true });
+  try {
+    copyStaticFiles(stagingDir);
+    await Promise.all(
+      getBuildEntries(stagingDir).map((entry) =>
+        esbuild.build({ ...commonOptions, ...entry })
+      )
+    );
+
+    fs.rmSync(distDir, { recursive: true, force: true });
+    fs.renameSync(stagingDir, distDir);
+  } finally {
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+  }
 }
 
 await build();

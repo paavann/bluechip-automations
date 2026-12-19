@@ -7,6 +7,7 @@ import cors from 'cors';
 import express from 'express';
 import { loadAppConfig } from './config/env.js';
 import { logger } from './config/logger.js';
+import { createHealthHandler } from './controllers/health.controller.js';
 import { NotificationController } from './controllers/notification.controller.js';
 import { ResumeController } from './controllers/resume.controller.js';
 import { JsonStateRepository } from './repositories/state.repository.js';
@@ -31,13 +32,14 @@ function bootstrap(): void {
   });
 
   const sentWatcher = new SentWatcherService(sentWatcherAdapter, stateRepository, logger);
+  const healthHandler = createHealthHandler(config.extensionVersion);
   const resumeController = new ResumeController(resumePipeline);
   const notificationController = new NotificationController(stateRepository, sentWatcher);
 
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: '25mb' }));
-  app.use(createApiRouter({ resumeController, notificationController }));
+  app.use(createApiRouter({ healthHandler, resumeController, notificationController }));
 
   const server = app.listen(config.port, () => {
     logger.info(

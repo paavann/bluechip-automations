@@ -46,6 +46,7 @@ const envSchema = z.object({
 
 export interface AppConfig {
   monorepoRoot: string;
+  extensionVersion: string | null;
   port: number;
   sentWatcherIntervalMs: number;
   stateFilePath: string;
@@ -94,6 +95,7 @@ export function loadAppConfig(): AppConfig {
 
   return {
     monorepoRoot,
+    extensionVersion: readExtensionManifestVersion(monorepoRoot),
     port: parsed.PORT,
     sentWatcherIntervalMs: parsed.SENT_WATCHER_INTERVAL_MS,
     stateFilePath: path.join(dataDir, 'workflow_state.json'),
@@ -126,4 +128,25 @@ export function loadAppConfig(): AppConfig {
 function resolveFromRoot(root: string, targetPath: string): string {
   const trimmed = targetPath.trim();
   return path.isAbsolute(trimmed) ? trimmed : path.resolve(root, trimmed);
+}
+
+function readExtensionManifestVersion(monorepoRoot: string): string | null {
+  const manifestPath = path.join(
+    monorepoRoot,
+    'apps',
+    'linkedin-extension',
+    'public',
+    'manifest.json'
+  );
+  if (!fs.existsSync(manifestPath)) return null;
+
+  try {
+    const raw = fs.readFileSync(manifestPath, 'utf8');
+    const parsed = JSON.parse(raw) as { version?: unknown };
+    return typeof parsed.version === 'string' && parsed.version.trim()
+      ? parsed.version.trim()
+      : null;
+  } catch {
+    return null;
+  }
 }

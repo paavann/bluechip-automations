@@ -7,18 +7,55 @@ import {
   type ResumeProcessRequest,
   type ResumeProcessResponse
 } from '@bluechip-automations/shared';
-import { getRuntimeState, getSettings, updateRuntimeState } from '../../shared/storage.js';
+import {
+  getLastReloadAttempt,
+  getRuntimeState,
+  getSettings,
+  setLastReloadAttempt,
+  setScanLocked,
+  updateRuntimeState
+} from '../../shared/storage.js';
 import { refreshBadge } from './tab.service.js';
 
-export async function checkBackendHealth(serverUrl: string): Promise<boolean> {
+const RELOAD_COOLDOWN_MS = 5 * 60_000;
+
+export async function fetchBackendHealth(serverUrl: string): Promise<HealthResponse | null> {
   try {
     const res = await fetch(`${serverUrl}${API_ROUTES.HEALTH}`);
-    if (!res.ok) return false;
+    if (!res.ok) return null;
     const data = (await res.json().catch(() => null)) as HealthResponse | null;
-    return data?.status === 'OK';
+    return data?.status === 'OK' ? data : null;
   } catch {
+    return null;
+  }
+}
+
+export async function checkBackendHealth(serverUrl: string): Promise<boolean> {
+  const health = await fetchBackendHealth(serverUrl);
+  return Boolean(health);
+}
+
+export async function reloadIfBackendUpdatedExtension(serverUrl: string): Promise<boolean> {
+  const health = await fetchBackendHealth(serverUrl);
+  const serverVersion = health?.extensionVersion;
+  if (!serverVersion) return false;
+
+  const localVersion = chrome.runtime.getManifest().version;
+  if (serverVersion === localVersion) return false;
+
+  const lastAttempt = await getLastReloadAttempt();
+  if (
+    lastAttempt &&
+    lastAttempt.version === serverVersion &&
+    Date.now() - lastAttempt.attemptedAt < RELOAD_COOLDOWN_MS
+  ) {
     return false;
   }
+
+  await setLastReloadAttempt({ version: serverVersion, attemptedAt: Date.now() });
+  await setScanLocked(false);
+  chrome.runtime.reload();
+  return true;
 }
 
 export async function submitResumeToBackend(

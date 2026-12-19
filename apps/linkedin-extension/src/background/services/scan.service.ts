@@ -7,7 +7,10 @@ import {
 } from '../../shared/storage.js';
 import { randomDelayMs, sleep } from '../../shared/timing.js';
 import type { ExtensionMessage, ScanSummary } from '../../shared/types.js';
-import { flushPendingQueue } from './backend.service.js';
+import {
+  flushPendingQueue,
+  reloadIfBackendUpdatedExtension
+} from './backend.service.js';
 import { dispatchPendingNotifications } from './notification.service.js';
 import {
   ensureMessagingTabReady,
@@ -30,6 +33,10 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
     // Small randomized pre-scan jitter on background alarms so requests don't fire on an exact tick.
     if (trigger === 'alarm') {
       await sleep(randomDelayMs(1000, 12_000));
+    }
+
+    if (await reloadIfBackendUpdatedExtension(settings.serverUrl)) {
+      return null;
     }
 
     await flushPendingQueue();

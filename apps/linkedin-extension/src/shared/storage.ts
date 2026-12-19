@@ -127,6 +127,22 @@ export async function setScanLocked(locked: boolean): Promise<void> {
   });
 }
 
+export interface ReloadAttemptRecord {
+  version: string;
+  attemptedAt: number;
+}
+
+export async function getLastReloadAttempt(): Promise<ReloadAttemptRecord | null> {
+  const stored = await chrome.storage.local.get({ lastReloadAttempt: null });
+  return (stored.lastReloadAttempt as ReloadAttemptRecord | null) ?? null;
+}
+
+export async function setLastReloadAttempt(
+  record: ReloadAttemptRecord | null
+): Promise<void> {
+  await chrome.storage.local.set({ lastReloadAttempt: record });
+}
+
 function clampPollInterval(minutes: number): number {
   const numeric = Number(minutes);
   if (!Number.isFinite(numeric)) return DEFAULT_POLL_INTERVAL_MINUTES;

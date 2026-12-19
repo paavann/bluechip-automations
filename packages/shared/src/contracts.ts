@@ -37,6 +37,7 @@ export interface HealthResponse {
   status: 'OK';
   service: string;
   timestamp: string;
+  extensionVersion?: string;
 }
 
 export interface CapturedResumeCandidate {
