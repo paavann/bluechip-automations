@@ -78,14 +78,15 @@ export class ResumePipelineService {
       yearsExperience: fallbackContact.yearsExperience
     });
 
-    const critiqueResult = await generateResumeCritiqueWithAi(
-      this.deps.aiConfig,
-      parsed.text,
-      profile.name,
-      profile.yearsExperience
-    );
+    const critiqueResult = await generateResumeCritiqueWithAi(this.deps.aiConfig, parsed.text, {
+      profile,
+      fileName: request.fileName
+    });
 
-    const pricing = calculatePricing(profile.yearsExperience);
+    const pricing = calculatePricing(profile.yearsExperience, {
+      isInternational: profile.isInternational,
+      location: profile.location
+    });
 
     // Serialize Drive CSV read-modify-write calls so concurrent uploads never clobber rows.
     const csvOutcome = await this.enqueueCsvWrite(async () => {
@@ -106,8 +107,13 @@ export class ResumePipelineService {
     const draftOutcome = await this.deps.gmailDraftAdapter.createDraft({
       candidateName: profile.name,
       candidateEmail: profile.email,
-      resumePriceInr: pricing.resumePriceInr,
-      linkedinPriceInr: pricing.linkedinPriceInr,
+      location: profile.location,
+      isInternational: profile.isInternational,
+      yearsExperience: profile.yearsExperience,
+      resumePriceDisplay: pricing.resumePriceDisplay,
+      resumePriceNote: pricing.resumePriceNote,
+      linkedinPriceDisplay: pricing.linkedinPriceDisplay,
+      linkedinPriceNote: pricing.linkedinPriceNote,
       critique: critiqueResult.critique
     });
 

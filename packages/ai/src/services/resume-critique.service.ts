@@ -1,17 +1,24 @@
+import type { ExtractedCandidateProfile } from '@bluechip-automations/shared';
 import { generateText } from 'ai';
 import { RESUME_CRITIQUE_SYSTEM_PROMPT } from '../prompts/resume-prompts.js';
 import { createLanguageModel, hasUsableAiCredentials } from '../providers/model-factory.js';
 import type { AiCritiqueResult, AiProviderConfig } from '../types.js';
 
+export interface ResumeCritiqueContext {
+  profile: ExtractedCandidateProfile;
+  fileName?: string;
+}
+
 export async function generateResumeCritiqueWithAi(
   config: AiProviderConfig | null,
   resumeText: string,
-  candidateName: string,
-  yearsExperience: number
+  context: ResumeCritiqueContext
 ): Promise<AiCritiqueResult> {
+  const { profile, fileName } = context;
+
   if (!hasUsableAiCredentials(config)) {
     return {
-      critique: generateTemplateCritique(resumeText, yearsExperience),
+      critique: generateTemplateCritique(resumeText, profile),
       modelUsed: 'template-fallback',
       providerUsed: 'local',
       isFallback: true
@@ -20,12 +27,21 @@ export async function generateResumeCritiqueWithAi(
 
   try {
     const model = createLanguageModel(config);
+    const metaLines = [
+      `Candidate Name: ${profile.name}`,
+      `Experience: ${profile.yearsExperience} year(s)`,
+      `Location: ${profile.location ?? 'Not specified'}`,
+      `International Profile: ${profile.isInternational ? 'Yes (tailor to international/regional standards)' : 'No'}`,
+      `Core Aim: ${profile.coreAim ?? 'Inferred from resume'}`,
+      ...(fileName ? [`Resume File: ${fileName}`] : [])
+    ].join('\n');
+
     const result = await generateText({
       model,
       system: RESUME_CRITIQUE_SYSTEM_PROMPT,
-      prompt: `Analyze this resume for ${candidateName} and write the critique:\n\nRESUME:\n${resumeText.slice(0, 15_000)}`,
-      temperature: 0.7,
-      maxOutputTokens: 3000
+      prompt: `Review this resume and write the structured numbered critique.\n\nCANDIDATE CONTEXT:\n${metaLines}\n\nRESUME:\n${resumeText.slice(0, 15_000)}`,
+      temperature: 0.55,
+      maxOutputTokens: 3200
     });
 
     const text = result.text.trim();
@@ -41,7 +57,7 @@ export async function generateResumeCritiqueWithAi(
     };
   } catch {
     return {
-      critique: generateTemplateCritique(resumeText, yearsExperience),
+      critique: generateTemplateCritique(resumeText, profile),
       modelUsed: 'template-fallback',
       providerUsed: 'local',
       isFallback: true
@@ -51,7 +67,7 @@ export async function generateResumeCritiqueWithAi(
 
 export function generateTemplateCritique(
   resumeText: string,
-  yearsExperience: number
+  profile: ExtractedCandidateProfile
 ): string {
   const lower = resumeText.toLowerCase();
   const hasMetrics = /\$[\d,]+|₹[\d,]+|\d+\s*(%|percent|percentage)/i.test(lower);
@@ -62,36 +78,69 @@ export function generateTemplateCritique(
   const hasVaguePhrases = /(?:assisted|supported|helped|participated|involved|gained|learned)/i.test(
     lower
   );
+  const hasPersonalClutter = /(?:father'?s name|marital status|date of birth|declaration|hobbies)/i.test(
+    lower
+  );
 
-  const points: string[] = [];
-  if (hasVaguePhrases) {
-    points.push(
-      `${points.length + 1}. Generic Responsibility Language\nPhrases like "assisted", "supported", or "involved in" obscure ownership and make achievements sound passive.`
-    );
-  }
+  const sections: string[] = [];
+
+  sections.push(
+    [
+      `${sections.length + 1}. Establish one clear professional identity`,
+      profile.coreAim
+        ? `The resume should lead with a sharper headline and summary aligned directly to ${profile.coreAim}, rather than letting recruiters piece together the target direction.`
+        : 'The opening profile should establish one clear target role, core specialization, and key competencies within the first few seconds of scanning.'
+    ].join('\n')
+  );
+
   if (!hasMetrics) {
-    points.push(
-      `${points.length + 1}. Missing Quantified Impact\nThe resume lacks measurable business outcomes (percentages, revenue, cost savings, or scale), weakening recruiter signal.`
-    );
-  }
-  if (!hasLeadership && yearsExperience >= 3) {
-    points.push(
-      `${points.length + 1}. Understated Leadership Signal\nSeniority and initiative are not clearly articulated through scope, mentoring, or cross-functional ownership.`
-    );
-  }
-  if (points.length === 0) {
-    points.push(
-      '1. Positioning & ATS Alignment\nThe opening positioning and keyword density can be sharpened to pass automated screening and highlight top career outcomes faster.'
+    sections.push(
+      [
+        `${sections.length + 1}. Quantify measurable outcomes and impact`,
+        'The current descriptions list responsibilities without verified business results.',
+        'Add verified figures for:',
+        '- Process improvements, cost savings, or revenue impact',
+        '- Volume, scale, SLA adherence, or turnaround-time gains',
+        '- Team, project, or stakeholder scope'
+      ].join('\n')
     );
   }
 
-  return [
-    'RESUME CRITIQUE',
-    '------------------------------------------------------------',
-    '',
-    'This CV demonstrates relevant background, but positioning and measurable impact need sharper focus to convert recruiter views into interviews.',
-    '',
-    ...points.flatMap((p) => [p, '']),
-    '------------------------------------------------------------'
-  ].join('\n');
+  if (hasVaguePhrases) {
+    sections.push(
+      [
+        `${sections.length + 1}. Replace passive responsibility wording with ownership`,
+        'Phrases such as "assisted", "supported", or "involved in" dilute accountability. Lead bullets with strong action verbs showing what you owned and delivered.'
+      ].join('\n')
+    );
+  }
+
+  if (!hasLeadership && profile.yearsExperience >= 3) {
+    sections.push(
+      [
+        `${sections.length + 1}. Highlight leadership scope and cross-functional coordination`,
+        `With ${profile.yearsExperience}+ years of experience, clarify team supervision, mentoring, client/stakeholder management, and decision ownership.`
+      ].join('\n')
+    );
+  }
+
+  if (profile.isInternational) {
+    sections.push(
+      [
+        `${sections.length + 1}. Align formatting and keywords to international ATS standards`,
+        `Since the profile targets opportunities in ${profile.location ?? 'an international market'}, ensure concise achievement storytelling, globally understood metrics, and region-appropriate resume conventions.`
+      ].join('\n')
+    );
+  }
+
+  if (hasPersonalClutter) {
+    sections.push(
+      [
+        `${sections.length + 1}. Remove unnecessary personal information and declaration`,
+        'Modern ATS resumes should retain only name, phone, professional email, city, and LinkedIn profile URL — remove date of birth, father’s name, marital status, hobbies, and declarations.'
+      ].join('\n')
+    );
+  }
+
+  return sections.join('\n\n');
 }

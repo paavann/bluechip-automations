@@ -82,6 +82,16 @@ export function loadAppConfig(): AppConfig {
 
   const parsed = envSchema.parse(process.env);
   const dataDir = resolveFromRoot(monorepoRoot, parsed.DATA_DIR);
+  const defaultGlossaryPath = path.join(
+    monorepoRoot,
+    'assets',
+    'Linkedin Services_Glossary_2026.docx'
+  );
+  const glossaryAttachmentPath = parsed.GLOSSARY_ATTACHMENT_PATH?.trim()
+    ? resolveFromRoot(monorepoRoot, parsed.GLOSSARY_ATTACHMENT_PATH)
+    : fs.existsSync(defaultGlossaryPath)
+      ? defaultGlossaryPath
+      : undefined;
 
   const ai: AiProviderConfig | null =
     parsed.AI_API_KEY.trim() || parsed.AI_BASE_URL?.trim()
@@ -115,9 +125,7 @@ export function loadAppConfig(): AppConfig {
       senderPhone: parsed.SENDER_PHONE.trim(),
       senderEmail: parsed.SENDER_EMAIL.trim(),
       upiId: parsed.SENDER_UPI_ID.trim(),
-      ...(parsed.GLOSSARY_ATTACHMENT_PATH?.trim()
-        ? { glossaryAttachmentPath: resolveFromRoot(monorepoRoot, parsed.GLOSSARY_ATTACHMENT_PATH) }
-        : {}),
+      ...(glossaryAttachmentPath ? { glossaryAttachmentPath } : {}),
       ...(parsed.DEFAULT_RECIPIENT_EMAIL?.trim()
         ? { fallbackRecipientEmail: parsed.DEFAULT_RECIPIENT_EMAIL.trim() }
         : {})

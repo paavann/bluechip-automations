@@ -31,8 +31,13 @@ export interface EmailDraftConfig {
 export interface CreateDraftInput {
   candidateName: string;
   candidateEmail: string | null;
-  resumePriceInr: number;
-  linkedinPriceInr: number;
+  location: string | null;
+  isInternational: boolean;
+  yearsExperience: number;
+  resumePriceDisplay: string;
+  resumePriceNote: string;
+  linkedinPriceDisplay: string;
+  linkedinPriceNote: string;
   critique: string;
 }
 

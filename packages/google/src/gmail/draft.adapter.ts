@@ -8,6 +8,9 @@ import type {
   EmailDraftConfig,
   GoogleOAuthConfig
 } from '../types.js';
+import { cleanMarkdownForPlainEmail, renderProposalEmail } from './proposal-renderer.js';
+
+export { cleanMarkdownForPlainEmail };
 
 export class GmailDraftAdapter {
   private readonly oauthConfig: GoogleOAuthConfig;
@@ -26,22 +29,13 @@ export class GmailDraftAdapter {
 
     const gmail = google.gmail({ version: 'v1', auth });
     const recipient = input.candidateEmail || this.emailConfig.fallbackRecipientEmail || '';
-    const cleanedCritique = cleanMarkdownForPlainEmail(input.critique);
-    const body = renderProposalEmailBody({
-      candidateName: input.candidateName,
-      resumePriceInr: input.resumePriceInr,
-      linkedinPriceInr: input.linkedinPriceInr,
-      critique: cleanedCritique,
-      config: this.emailConfig
-    });
-
-    const subjectPrefix = recipient ? '' : '[ADD EMAIL] ';
-    const subject = `${subjectPrefix}Resume & LinkedIn Profile Enhancement Proposal for ${input.candidateName}`;
+    const rendered = renderProposalEmail(input, this.emailConfig, Boolean(recipient));
 
     const raw = buildMimeMessage({
       to: recipient,
-      subject,
-      body,
+      subject: rendered.subject,
+      plainText: rendered.plainText,
+      html: rendered.html,
       attachmentPath: this.emailConfig.glossaryAttachmentPath
     });
 
@@ -68,88 +62,42 @@ export class GmailDraftAdapter {
   }
 }
 
-export function cleanMarkdownForPlainEmail(text: string): string {
-  return text
-    .replace(/^#{1,3}\s+(.+)$/gm, (_, heading: string) => heading.toUpperCase())
-    .replace(/\*\*(.+?)\*\*/g, '$1')
-    .replace(/\*(.+?)\*/g, '$1')
-    .replace(/_(.+?)_/g, '$1')
-    .replace(/`(.+?)`/g, '$1')
-    .replace(/^[*-]\s+/gm, '• ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-function renderProposalEmailBody(params: {
-  candidateName: string;
-  resumePriceInr: number;
-  linkedinPriceInr: number;
-  critique: string;
-  config: EmailDraftConfig;
-}): string {
-  const { candidateName, resumePriceInr, linkedinPriceInr, critique, config } = params;
-  const paymentLine = config.upiId
-    ? `2. Make an 80% advance payment to: UPI: ${config.upiId}`
-    : '2. Complete the advance payment per the attached details';
-
-  const footerLines = [config.senderName, config.senderPhone, config.senderEmail].filter(Boolean);
-
-  return [
-    `Dear ${candidateName},`,
-    '',
-    'Greetings!!!',
-    '',
-    'Please find below the resume review and details needed to proceed further with our services.',
-    '',
-    'Please share confirmation on the services you would like to opt in for:',
-    `- Resume Writing - Rs ${resumePriceInr}/- INR (Customised, result-oriented resume aligned to your target roles)`,
-    `- LinkedIn Optimisation - Rs ${linkedinPriceInr}/- INR (Position yourself and stand out to recruiters)`,
-    '',
-    "To proceed, I've reviewed your resume and noticed key areas for improvement:",
-    '------------------------------------------------------------------------',
-    'RESUME CRITIQUE',
-    '------------------------------------------------------------------------',
-    '',
-    critique,
-    '',
-    '------------------------------------------------------------------------',
-    '',
-    'Next Steps',
-    '',
-    'To proceed, kindly:',
-    '1. Confirm which services you would like to avail',
-    paymentLine,
-    '3. Fill out and return the service glossary sheet (if attached)',
-    '',
-    'Excited to support your career journey and help you unlock strong opportunities!',
-    '',
-    'To Your Success,',
-    ...footerLines
-  ].join('\n');
-}
-
 function buildMimeMessage(params: {
   to: string;
   subject: string;
-  body: string;
+  plainText: string;
+  html: string;
   attachmentPath?: string;
 }): string {
-  const boundary = `----=_Part_${Date.now()}`;
-  const parts: string[] = [];
+  const stamp = Date.now();
+  const mixedBoundary = `----=_Mixed_${stamp}`;
+  const altBoundary = `----=_Alt_${stamp}`;
 
+  const parts: string[] = [];
   if (params.to) {
     parts.push(`To: ${params.to}`);
   }
   parts.push(
-    `Subject: ${params.subject}`,
+    `Subject: ${encodeMimeHeader(params.subject)}`,
     'MIME-Version: 1.0',
-    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    `Content-Type: multipart/mixed; boundary="${mixedBoundary}"`,
     '',
-    `--${boundary}`,
+    `--${mixedBoundary}`,
+    `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+    '',
+    `--${altBoundary}`,
     'Content-Type: text/plain; charset="UTF-8"',
-    'Content-Transfer-Encoding: 7bit',
+    'Content-Transfer-Encoding: base64',
     '',
-    params.body,
+    wrapBase64(Buffer.from(params.plainText, 'utf8').toString('base64')),
+    '',
+    `--${altBoundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    wrapBase64(Buffer.from(params.html, 'utf8').toString('base64')),
+    '',
+    `--${altBoundary}--`,
     ''
   );
 
@@ -157,22 +105,31 @@ function buildMimeMessage(params: {
     const fileBuffer = fs.readFileSync(params.attachmentPath);
     const fileName = path.basename(params.attachmentPath);
     parts.push(
-      `--${boundary}`,
-      'Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      `--${mixedBoundary}`,
+      `Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document; name="${fileName}"`,
       'Content-Transfer-Encoding: base64',
       `Content-Disposition: attachment; filename="${fileName}"`,
       '',
-      fileBuffer.toString('base64'),
+      wrapBase64(fileBuffer.toString('base64')),
       ''
     );
   }
 
-  parts.push(`--${boundary}--`);
+  parts.push(`--${mixedBoundary}--`);
   const rawMessage = parts.join('\r\n');
 
-  return Buffer.from(rawMessage)
+  return Buffer.from(rawMessage, 'utf8')
     .toString('base64')
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=/g, '');
+}
+
+function encodeMimeHeader(value: string): string {
+  if (/^[\x20-\x7E]*$/.test(value)) return value;
+  return `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+}
+
+function wrapBase64(b64: string): string {
+  return b64.match(/.{1,76}/g)?.join('\r\n') ?? '';
 }
