@@ -58,6 +58,11 @@ export interface NotificationDispatchSummary {
   pausedReason?: string | null;
 }
 
+export interface BackfillDateRangeSpec {
+  startDate: string;
+  endDate: string;
+}
+
 export type ExtensionMessage =
   | { type: 'CONTENT_READY' }
   | { type: 'CONVERSATION_LIST_ACTIVITY' }
@@ -71,7 +76,12 @@ export type ExtensionMessage =
   | { type: 'CANCEL_DOWNLOAD_CAPTURE' }
   | { type: 'SUBMIT_RESUME'; candidate: CapturedResumeCandidate }
   | { type: 'REPORT_AUTH_WALL'; reason: string }
-  | { type: 'SCAN_MESSAGES'; unreadOnly: boolean; processedKeys: string[] }
+  | {
+      type: 'SCAN_MESSAGES';
+      unreadOnly: boolean;
+      processedKeys: string[];
+      dateRange?: BackfillDateRangeSpec;
+    }
   | { type: 'SEND_LINKEDIN_NOTIFICATIONS'; jobs: LinkedInNotificationJob[] }
   | { type: 'FETCH_BLOB_URL'; url: string }
   | { type: 'WAIT_CAPTURED_DOWNLOAD'; timeoutMs?: number };

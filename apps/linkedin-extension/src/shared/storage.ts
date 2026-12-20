@@ -116,14 +116,15 @@ export async function setCapturedDownload(
 
 export async function isScanLocked(): Promise<boolean> {
   const stored = await chrome.storage.session.get({ scanLock: null });
-  const lock = stored.scanLock as { lockedAt: number } | null;
+  const lock = stored.scanLock as { lockedAt: number; ttlMs?: number } | null;
   if (!lock) return false;
-  return Date.now() - lock.lockedAt < SCAN_LOCK_TTL_MS;
+  const ttlMs = typeof lock.ttlMs === 'number' && lock.ttlMs > 0 ? lock.ttlMs : SCAN_LOCK_TTL_MS;
+  return Date.now() - lock.lockedAt < ttlMs;
 }
 
-export async function setScanLocked(locked: boolean): Promise<void> {
+export async function setScanLocked(locked: boolean, ttlMs = SCAN_LOCK_TTL_MS): Promise<void> {
   await chrome.storage.session.set({
-    scanLock: locked ? { lockedAt: Date.now() } : null
+    scanLock: locked ? { lockedAt: Date.now(), ttlMs } : null
   });
 }
 

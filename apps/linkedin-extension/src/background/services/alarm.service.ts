@@ -3,10 +3,12 @@ import type { ExtensionSettings } from '../../shared/types.js';
 
 export const POLL_ALARM_NAME = 'linkedin-resume-poll';
 export const DEBOUNCE_ALARM_NAME = 'linkedin-activity-debounce';
+export const BACKEND_TASK_ALARM_NAME = 'linkedin-backend-tasks';
 
 export async function scheduleNextPollAlarm(settings?: ExtensionSettings): Promise<void> {
   const activeSettings = settings ?? (await getSettings());
   await chrome.alarms.clear(POLL_ALARM_NAME);
+  await chrome.alarms.clear(BACKEND_TASK_ALARM_NAME);
 
   if (!activeSettings.enabled) return;
 
@@ -15,14 +17,23 @@ export async function scheduleNextPollAlarm(settings?: ExtensionSettings): Promi
     delayInMinutes: activeSettings.pollIntervalMinutes,
     periodInMinutes: activeSettings.pollIntervalMinutes
   });
+
+  // Lightweight 1-minute local backend check for queued notifications or dev backfill jobs.
+  await chrome.alarms.create(BACKEND_TASK_ALARM_NAME, {
+    delayInMinutes: 1,
+    periodInMinutes: 1
+  });
 }
 
 export async function ensurePollAlarmExists(): Promise<void> {
   const settings = await getSettings();
   if (!settings.enabled) return;
 
-  const existing = await chrome.alarms.get(POLL_ALARM_NAME);
-  if (!existing) {
+  const [existingPoll, existingTask] = await Promise.all([
+    chrome.alarms.get(POLL_ALARM_NAME),
+    chrome.alarms.get(BACKEND_TASK_ALARM_NAME)
+  ]);
+  if (!existingPoll || !existingTask) {
     await scheduleNextPollAlarm(settings);
   }
 }

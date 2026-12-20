@@ -3,6 +3,7 @@ import { getRuntimeState, getSettings, updateRuntimeState } from '../shared/stor
 import type { ExtensionMessage } from '../shared/types.js';
 import { handleRuntimeMessage } from './controllers/message.controller.js';
 import {
+  BACKEND_TASK_ALARM_NAME,
   DEBOUNCE_ALARM_NAME,
   POLL_ALARM_NAME,
   ensurePollAlarmExists,
@@ -12,7 +13,7 @@ import {
   handleDownloadChanged,
   handleDownloadCreated
 } from './services/download.service.js';
-import { runScan } from './services/scan.service.js';
+import { runQueuedBackendTasks, runScan } from './services/scan.service.js';
 import {
   ensureMessagingTabReady,
   keepTabAwake,
@@ -48,6 +49,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await runScan('alarm');
   } else if (alarm.name === DEBOUNCE_ALARM_NAME) {
     await runScan('activity');
+  } else if (alarm.name === BACKEND_TASK_ALARM_NAME) {
+    await runQueuedBackendTasks();
   }
 });
 

@@ -7,13 +7,13 @@ import {
   type ResumeProcessResponse
 } from '@bluechip-automations/shared';
 import { randomDelayMs, sleep } from '../../shared/timing.js';
-import type { ExtensionMessage, ScanSummary } from '../../shared/types.js';
+import type { BackfillDateRangeSpec, ExtensionMessage, ScanSummary } from '../../shared/types.js';
 import {
   extractAttachmentBytes,
   findAttachmentsInActiveThread
 } from '../dom/attachment.reader.js';
 import {
-  collectRecentThreads,
+  collectEligibleThreads,
   getThreadCandidateName,
   getThreadId,
   openConversationThread
@@ -21,7 +21,8 @@ import {
 
 export async function scanMessagingInbox(
   unreadOnly: boolean,
-  initialProcessedKeys: string[]
+  initialProcessedKeys: string[],
+  dateRange?: BackfillDateRangeSpec
 ): Promise<ScanSummary> {
   if (LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(window.location.href)) {
     return {
@@ -33,7 +34,13 @@ export async function scanMessagingInbox(
   }
 
   const processedSet = new Set(initialProcessedKeys);
-  const targetThreads = await collectRecentThreads(MAX_THREAD_AGE_DAYS, unreadOnly, 25);
+  const targetThreads = dateRange
+    ? await collectEligibleThreads({ unreadOnly, dateRange })
+    : await collectEligibleThreads({
+        maxAgeDays: MAX_THREAD_AGE_DAYS,
+        unreadOnly,
+        maxResultCount: 25
+      });
 
   let scannedThreads = 0;
   let capturedCount = 0;
@@ -97,7 +104,10 @@ export async function scanMessagingInbox(
         candidate: candidatePayload
       } satisfies ExtensionMessage)) as ResumeProcessResponse;
 
-      if (submitResp?.success || submitResp?.status === 'duplicate') {
+      if (submitResp?.status === 'duplicate') {
+        processedSet.add(dedupKey);
+        skippedCount++;
+      } else if (submitResp?.success) {
         processedSet.add(dedupKey);
         capturedCount++;
       } else {

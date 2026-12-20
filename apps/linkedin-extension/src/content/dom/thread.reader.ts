@@ -1,6 +1,15 @@
-import { isLinkedInTimestampWithinMaxAge } from '@bluechip-automations/shared';
+import {
+  isLinkedInTimestampBeforeDate,
+  isLinkedInTimestampInRange,
+  isLinkedInTimestampWithinMaxAge,
+  parseIsoDateOnly
+} from '@bluechip-automations/shared';
 import { randomDelayMs, sleep } from '../../shared/timing.js';
+import type { BackfillDateRangeSpec } from '../../shared/types.js';
 import { LINKEDIN_SELECTORS } from './selectors.js';
+
+const DEFAULT_MAX_RECENT_SCROLLS = 3;
+const MAX_BACKFILL_SCROLLS = 80;
 
 export function getVisibleThreads(limit = 15): Element[] {
   return Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem)).slice(0, limit);
@@ -12,37 +21,69 @@ export function getThreadTimestamp(threadEl: Element): string | null {
   return text.length > 0 ? text : null;
 }
 
-/**
- * Loads and returns conversation threads within `maxAgeDays`, stopping sidebar scrolling as soon
- * as a thread older than `maxAgeDays` is visible (so multi-month history is never scraped).
- */
-export async function collectRecentThreads(
-  maxAgeDays: number,
-  unreadOnly: boolean,
-  maxResultCount = 25
-): Promise<Element[]> {
-  const listEl = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadList);
-  const now = new Date();
+export interface ThreadCollectionOptions {
+  unreadOnly: boolean;
+  maxAgeDays?: number;
+  maxResultCount?: number;
+  dateRange?: BackfillDateRangeSpec;
+}
 
-  if (listEl) {
-    for (let scroll = 0; scroll < 3; scroll++) {
+/**
+ * Loads and returns conversation threads either within a rolling `maxAgeDays` window or within
+ * an explicit [startDate, endDate] dev backfill range (no result cap).
+ */
+export async function collectEligibleThreads(options: ThreadCollectionOptions): Promise<Element[]> {
+  const now = new Date();
+  const parsedRange = options.dateRange
+    ? {
+        start: parseIsoDateOnly(options.dateRange.startDate),
+        end: parseIsoDateOnly(options.dateRange.endDate)
+      }
+    : null;
+
+  if (options.dateRange && (!parsedRange?.start || !parsedRange?.end)) {
+    return [];
+  }
+
+  const maxAgeDays = options.maxAgeDays ?? 30;
+  const maxScrolls = parsedRange ? MAX_BACKFILL_SCROLLS : DEFAULT_MAX_RECENT_SCROLLS;
+  const listEl = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadList);
+  const scrollEl = resolveScrollContainer(listEl);
+
+  if (scrollEl) {
+    let stalledAttempts = 0;
+
+    for (let scroll = 0; scroll < maxScrolls; scroll++) {
       const current = Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem));
       const lastThread = current[current.length - 1];
       if (!lastThread) break;
 
       const lastTimestamp = getThreadTimestamp(lastThread);
-      if (!isLinkedInTimestampWithinMaxAge(lastTimestamp, maxAgeDays, now)) {
+      const reachedOlderBoundary = parsedRange?.start
+        ? isLinkedInTimestampBeforeDate(lastTimestamp, parsedRange.start, now)
+        : !isLinkedInTimestampWithinMaxAge(lastTimestamp, maxAgeDays, now);
+
+      if (reachedOlderBoundary) {
         break;
       }
 
-      const prevHeight = listEl.scrollHeight;
-      listEl.scrollTop = listEl.scrollHeight;
-      await sleep(900);
-      if (listEl.scrollHeight === prevHeight) break;
+      const prevHeight = scrollEl.scrollHeight;
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+      await sleep(parsedRange ? 1100 : 900);
+
+      if (scrollEl.scrollHeight === prevHeight) {
+        stalledAttempts++;
+        // Allow one extra pause on backfill scrolls in case LinkedIn network pagination is slow.
+        if (!parsedRange || stalledAttempts >= 2) {
+          break;
+        }
+        await sleep(1200);
+      } else {
+        stalledAttempts = 0;
+      }
     }
 
-    // Reset scroll back to top cleanly after collecting recent threads.
-    listEl.scrollTop = 0;
+    scrollEl.scrollTop = 0;
   }
 
   const allLoaded = Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem));
@@ -50,17 +91,37 @@ export async function collectRecentThreads(
 
   for (const threadEl of allLoaded) {
     const timestamp = getThreadTimestamp(threadEl);
-    if (!isLinkedInTimestampWithinMaxAge(timestamp, maxAgeDays, now)) {
-      continue;
-    }
-    if (unreadOnly && !isThreadUnread(threadEl)) {
-      continue;
-    }
+    const matchesTimeWindow =
+      parsedRange?.start && parsedRange?.end
+        ? isLinkedInTimestampInRange(timestamp, parsedRange.start, parsedRange.end, now)
+        : isLinkedInTimestampWithinMaxAge(timestamp, maxAgeDays, now);
+
+    if (!matchesTimeWindow) continue;
+    if (options.unreadOnly && !isThreadUnread(threadEl)) continue;
+
     eligible.push(threadEl);
-    if (eligible.length >= maxResultCount) break;
+    if (options.maxResultCount && eligible.length >= options.maxResultCount) {
+      break;
+    }
   }
 
   return eligible;
+}
+
+export async function collectRecentThreads(
+  maxAgeDays: number,
+  unreadOnly: boolean,
+  maxResultCount = 25
+): Promise<Element[]> {
+  return await collectEligibleThreads({ maxAgeDays, unreadOnly, maxResultCount });
+}
+
+function resolveScrollContainer(listEl: HTMLElement | null): HTMLElement | null {
+  if (!listEl) return null;
+  if (listEl.scrollHeight > listEl.clientHeight) return listEl;
+  const parent = listEl.parentElement;
+  if (parent && parent.scrollHeight > parent.clientHeight) return parent;
+  return listEl;
 }
 
 export async function openConversationThread(
@@ -123,10 +184,11 @@ export async function findConversationThread(
 
   // Gently scroll the thread list a few times without reloading the SPA.
   const listEl = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadList);
-  if (!listEl) return null;
+  const scrollEl = resolveScrollContainer(listEl);
+  if (!scrollEl) return null;
 
-  for (let i = 0; i < 4; i++) {
-    listEl.scrollTop = listEl.scrollHeight;
+  for (let i = 0; i < 6; i++) {
+    scrollEl.scrollTop = scrollEl.scrollHeight;
     await sleep(1200);
     const scrolledMatch = matchThreadInDom(candidateName, threadId);
     if (scrolledMatch) return scrolledMatch;

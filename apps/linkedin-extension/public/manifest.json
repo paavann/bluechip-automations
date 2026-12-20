@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bluechip LinkedIn Resume Watcher",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Monitors a pinned LinkedIn Messaging tab for incoming resume attachments and forwards them to the local processing server.",
   "permissions": [
     "tabs",

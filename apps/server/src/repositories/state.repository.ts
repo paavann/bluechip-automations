@@ -1,11 +1,30 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CandidateWorkflowStatus, LinkedInNotificationJob } from '@bluechip-automations/shared';
+import type {
+  BackfillDateRangeJob,
+  BackfillJobStatus,
+  CandidateWorkflowStatus,
+  LinkedInNotificationJob
+} from '@bluechip-automations/shared';
 
 export interface WorkflowStateSnapshot {
   processedDedupKeys: string[];
   jobs: LinkedInNotificationJob[];
+  backfillJobs: BackfillDateRangeJob[];
 }
+
+export type BackfillJobPatch = Partial<
+  Pick<
+    BackfillDateRangeJob,
+    | 'startedAt'
+    | 'completedAt'
+    | 'scannedThreads'
+    | 'capturedCount'
+    | 'skippedCount'
+    | 'failedCount'
+    | 'error'
+  >
+>;
 
 export interface StateRepository {
   hasProcessedDedupKey(dedupKey: string): Promise<boolean>;
@@ -17,12 +36,18 @@ export interface StateRepository {
     status: CandidateWorkflowStatus,
     patch?: Partial<Pick<LinkedInNotificationJob, 'sentDetectedAt' | 'notifiedAt' | 'error'>>
   ): Promise<boolean>;
+  enqueueBackfillJob(job: BackfillDateRangeJob): Promise<void>;
+  listBackfillJobs(): Promise<BackfillDateRangeJob[]>;
+  getActiveBackfillJob(): Promise<BackfillDateRangeJob | null>;
+  getNextPendingBackfillJob(): Promise<BackfillDateRangeJob | null>;
+  updateBackfillJobStatus(
+    id: string,
+    status: BackfillJobStatus,
+    patch?: BackfillJobPatch
+  ): Promise<boolean>;
 }
 
-const DEFAULT_SNAPSHOT: WorkflowStateSnapshot = {
-  processedDedupKeys: [],
-  jobs: []
-};
+const MAX_BACKFILL_HISTORY = 25;
 
 export class JsonStateRepository implements StateRepository {
   private readonly filePath: string;
@@ -78,9 +103,58 @@ export class JsonStateRepository implements StateRepository {
     return true;
   }
 
+  async enqueueBackfillJob(job: BackfillDateRangeJob): Promise<void> {
+    const state = this.readSnapshot();
+    state.backfillJobs.push(job);
+    if (state.backfillJobs.length > MAX_BACKFILL_HISTORY) {
+      state.backfillJobs = state.backfillJobs.slice(-MAX_BACKFILL_HISTORY);
+    }
+    this.writeSnapshot(state);
+  }
+
+  async listBackfillJobs(): Promise<BackfillDateRangeJob[]> {
+    const state = this.readSnapshot();
+    return state.backfillJobs;
+  }
+
+  async getActiveBackfillJob(): Promise<BackfillDateRangeJob | null> {
+    const state = this.readSnapshot();
+    return (
+      state.backfillJobs.find((job) => job.status === 'pending' || job.status === 'running') ??
+      null
+    );
+  }
+
+  async getNextPendingBackfillJob(): Promise<BackfillDateRangeJob | null> {
+    const state = this.readSnapshot();
+    return state.backfillJobs.find((job) => job.status === 'pending') ?? null;
+  }
+
+  async updateBackfillJobStatus(
+    id: string,
+    status: BackfillJobStatus,
+    patch?: BackfillJobPatch
+  ): Promise<boolean> {
+    const state = this.readSnapshot();
+    const job = state.backfillJobs.find((item) => item.id === id);
+    if (!job) return false;
+
+    job.status = status;
+    if (patch?.startedAt !== undefined) job.startedAt = patch.startedAt;
+    if (patch?.completedAt !== undefined) job.completedAt = patch.completedAt;
+    if (patch?.scannedThreads !== undefined) job.scannedThreads = patch.scannedThreads;
+    if (patch?.capturedCount !== undefined) job.capturedCount = patch.capturedCount;
+    if (patch?.skippedCount !== undefined) job.skippedCount = patch.skippedCount;
+    if (patch?.failedCount !== undefined) job.failedCount = patch.failedCount;
+    if (patch?.error !== undefined) job.error = patch.error;
+
+    this.writeSnapshot(state);
+    return true;
+  }
+
   private readSnapshot(): WorkflowStateSnapshot {
     if (!fs.existsSync(this.filePath)) {
-      return { processedDedupKeys: [], jobs: [] };
+      return { processedDedupKeys: [], jobs: [], backfillJobs: [] };
     }
 
     try {
@@ -90,10 +164,11 @@ export class JsonStateRepository implements StateRepository {
         processedDedupKeys: Array.isArray(parsed.processedDedupKeys)
           ? parsed.processedDedupKeys
           : [],
-        jobs: Array.isArray(parsed.jobs) ? parsed.jobs : []
+        jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
+        backfillJobs: Array.isArray(parsed.backfillJobs) ? parsed.backfillJobs : []
       };
     } catch {
-      return { ...DEFAULT_SNAPSHOT, processedDedupKeys: [], jobs: [] };
+      return { processedDedupKeys: [], jobs: [], backfillJobs: [] };
     }
   }
 

@@ -1,8 +1,11 @@
 import {
   API_ROUTES,
+  type BackfillAckRequest,
+  type BackfillDateRangeJob,
   type HealthResponse,
   type LinkedInNotificationJob,
   type NotificationAckRequest,
+  type PendingBackfillResponse,
   type PendingNotificationsResponse,
   type ResumeProcessRequest,
   type ResumeProcessResponse
@@ -153,6 +156,35 @@ export async function acknowledgeNotification(
 ): Promise<boolean> {
   try {
     const res = await fetch(`${serverUrl}${API_ROUTES.NOTIFICATIONS_ACK}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ack)
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchPendingBackfillJob(
+  serverUrl: string
+): Promise<BackfillDateRangeJob | null> {
+  try {
+    const res = await fetch(`${serverUrl}${API_ROUTES.DEV_BACKFILL_PENDING}`);
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as PendingBackfillResponse | null;
+    return data?.job ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function acknowledgeBackfillJob(
+  serverUrl: string,
+  ack: BackfillAckRequest
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${serverUrl}${API_ROUTES.DEV_BACKFILL_ACK}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(ack)

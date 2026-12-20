@@ -19,7 +19,11 @@ if (!globalScope[WATCHER_INIT_KEY]) {
         case 'SCAN_MESSAGES': {
           isScanning = true;
           try {
-            const summary = await scanMessagingInbox(message.unreadOnly, message.processedKeys);
+            const summary = await scanMessagingInbox(
+              message.unreadOnly,
+              message.processedKeys,
+              message.dateRange
+            );
             sendResponse(summary);
           } finally {
             isScanning = false;

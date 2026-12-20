@@ -88,3 +88,50 @@ export interface NotificationAckRequest {
 export interface NotificationAckResponse {
   success: boolean;
 }
+
+export type BackfillJobStatus = 'pending' | 'running' | 'completed' | 'failed';
+
+export interface BackfillDateRangeJob {
+  id: string;
+  startDate: string;
+  endDate: string;
+  unreadOnly: boolean;
+  status: BackfillJobStatus;
+  createdAt: string;
+  startedAt?: string;
+  completedAt?: string;
+  scannedThreads?: number;
+  capturedCount?: number;
+  skippedCount?: number;
+  failedCount?: number;
+  error?: string;
+}
+
+export interface CreateBackfillRequest {
+  startDate: string;
+  endDate: string;
+}
+
+export interface CreateBackfillResponse {
+  success: boolean;
+  job?: BackfillDateRangeJob;
+  error?: string;
+}
+
+export interface PendingBackfillResponse {
+  job: BackfillDateRangeJob | null;
+}
+
+export interface BackfillAckRequest {
+  id: string;
+  status: 'running' | 'completed' | 'failed';
+  scannedThreads?: number;
+  capturedCount?: number;
+  skippedCount?: number;
+  failedCount?: number;
+  error?: string;
+}
+
+export interface BackfillAckResponse {
+  success: boolean;
+}

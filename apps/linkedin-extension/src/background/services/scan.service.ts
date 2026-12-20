@@ -1,3 +1,4 @@
+import type { BackfillDateRangeJob } from '@bluechip-automations/shared';
 import {
   getRuntimeState,
   getSettings,
@@ -8,6 +9,9 @@ import {
 import { randomDelayMs, sleep } from '../../shared/timing.js';
 import type { ExtensionMessage, ScanSummary } from '../../shared/types.js';
 import {
+  acknowledgeBackfillJob,
+  fetchPendingBackfillJob,
+  fetchPendingNotifications,
   flushPendingQueue,
   reloadIfBackendUpdatedExtension
 } from './backend.service.js';
@@ -20,6 +24,8 @@ import {
 } from './tab.service.js';
 
 export type ScanTrigger = 'alarm' | 'manual' | 'activity';
+
+const BACKFILL_LOCK_TTL_MS = 20 * 60_000;
 
 export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null> {
   const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
@@ -43,6 +49,17 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
 
     const tab = await ensureMessagingTabReady(trigger !== 'activity');
     if (!tab?.id) return null;
+
+    const pendingBackfill = await fetchPendingBackfillJob(settings.serverUrl);
+    if (pendingBackfill) {
+      const backfillSummary = await executeBackfillJob(
+        tab.id,
+        settings.serverUrl,
+        pendingBackfill
+      );
+      await dispatchPendingNotifications(tab.id);
+      return backfillSummary;
+    }
 
     const latestState = await getRuntimeState();
     const message: ExtensionMessage = {
@@ -83,6 +100,107 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
     await setScanLocked(false);
     await refreshBadge();
   }
+}
+
+/**
+ * Lightweight poll for local backend work (dev backfill jobs or sent-email LinkedIn notifications)
+ * so queued tasks run promptly without touching LinkedIn when nothing is queued.
+ */
+export async function runQueuedBackendTasks(): Promise<void> {
+  const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
+  if (!settings.enabled || state.pausedReason) return;
+  if (await isScanLocked()) return;
+
+  if (await reloadIfBackendUpdatedExtension(settings.serverUrl)) {
+    return;
+  }
+
+  const [pendingBackfill, pendingNotifications] = await Promise.all([
+    fetchPendingBackfillJob(settings.serverUrl),
+    settings.autoNotifyOnEmailSent
+      ? fetchPendingNotifications(settings.serverUrl)
+      : Promise.resolve([])
+  ]);
+
+  if (!pendingBackfill && pendingNotifications.length === 0) {
+    return;
+  }
+
+  await setScanLocked(true, pendingBackfill ? BACKFILL_LOCK_TTL_MS : undefined);
+  try {
+    const tab = await ensureMessagingTabReady(true);
+    if (!tab?.id) return;
+
+    if (pendingBackfill) {
+      await executeBackfillJob(tab.id, settings.serverUrl, pendingBackfill);
+    }
+
+    if (settings.autoNotifyOnEmailSent && (pendingNotifications.length > 0 || pendingBackfill)) {
+      await dispatchPendingNotifications(tab.id);
+    }
+  } finally {
+    await setScanLocked(false);
+    await refreshBadge();
+  }
+}
+
+async function executeBackfillJob(
+  tabId: number,
+  serverUrl: string,
+  job: BackfillDateRangeJob
+): Promise<ScanSummary | null> {
+  await setScanLocked(true, BACKFILL_LOCK_TTL_MS);
+  await acknowledgeBackfillJob(serverUrl, { id: job.id, status: 'running' });
+
+  const latestState = await getRuntimeState();
+  const message: ExtensionMessage = {
+    type: 'SCAN_MESSAGES',
+    unreadOnly: job.unreadOnly,
+    processedKeys: latestState.processedKeys,
+    dateRange: {
+      startDate: job.startDate,
+      endDate: job.endDate
+    }
+  };
+
+  const summary = await sendMessageToTabWithInjectFallback<ScanSummary>(tabId, message);
+
+  if (summary?.pausedReason) {
+    await acknowledgeBackfillJob(serverUrl, {
+      id: job.id,
+      status: 'failed',
+      error: summary.pausedReason
+    });
+    await pauseForAuthWall(summary.pausedReason);
+    return summary;
+  }
+
+  if (!summary) {
+    await acknowledgeBackfillJob(serverUrl, {
+      id: job.id,
+      status: 'failed',
+      error: 'LinkedIn tab not ready during backfill scan'
+    });
+    return null;
+  }
+
+  await acknowledgeBackfillJob(serverUrl, {
+    id: job.id,
+    status: 'completed',
+    scannedThreads: summary.scannedThreads,
+    capturedCount: summary.capturedCount,
+    skippedCount: summary.skippedCount,
+    failedCount: summary.failedCount ?? 0,
+    ...(summary.lastError ? { error: summary.lastError } : {})
+  });
+
+  await updateRuntimeState((curr) => ({
+    ...curr,
+    lastScanAt: new Date().toISOString(),
+    lastResult: formatScanResult(summary, 0)
+  }));
+
+  return summary;
 }
 
 function formatScanResult(summary: ScanSummary, notifiedCount: number): string {
