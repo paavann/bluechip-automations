@@ -3,7 +3,8 @@ import { google } from 'googleapis';
 import { createGoogleOAuthClient } from '../auth/oauth.client.js';
 import type { CandidateCsvRow, DriveCsvConfig, GoogleOAuthConfig } from '../types.js';
 
-const CSV_HEADER = 'Name,Phone,Email,CapturedAt';
+const CSV_HEADER = 'Name,Phone,Email,Location,YearsOfExperience,CapturedAt';
+const LEGACY_HEADER_PREFIX = 'name,phone,email,capturedat';
 
 export class DriveCsvAdapter {
   private readonly oauthConfig: GoogleOAuthConfig;
@@ -52,14 +53,7 @@ export class DriveCsvAdapter {
       );
 
       const currentCsv = typeof existingRes.data === 'string' ? existingRes.data : CSV_HEADER;
-      const lines = currentCsv
-        .split(/\r?\n/)
-        .map((line) => line.trimEnd())
-        .filter((line) => line.length > 0);
-
-      if (lines.length === 0) {
-        lines.push(CSV_HEADER);
-      }
+      const lines = normalizeExistingCsvLines(currentCsv);
 
       if (hasDuplicateRow(lines, row)) {
         return { success: true, fileId: existingFileId, skippedDuplicate: true };
@@ -131,11 +125,48 @@ export class DriveCsvAdapter {
   }
 }
 
+export function normalizeExistingCsvLines(rawCsv: string): string[] {
+  const rawLines = rawCsv
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd())
+    .filter((line) => line.length > 0);
+
+  if (rawLines.length === 0) {
+    return [CSV_HEADER];
+  }
+
+  const headerCols = parseCsvLine(rawLines[0] ?? '').map((c) => c.trim().toLowerCase());
+  const isLegacyFourCol = headerCols.join(',') === LEGACY_HEADER_PREFIX;
+  if (!isLegacyFourCol) {
+    return [CSV_HEADER, ...rawLines.slice(1)];
+  }
+
+  // Migrate legacy 4-column rows (Name,Phone,Email,CapturedAt) cleanly to the 6-column schema.
+  const migrated = [CSV_HEADER];
+  for (let i = 1; i < rawLines.length; i++) {
+    const cols = parseCsvLine(rawLines[i] ?? '');
+    migrated.push(
+      [
+        escapeCsvCell(cols[0] ?? ''),
+        escapeCsvCell(cols[1] ?? ''),
+        escapeCsvCell(cols[2] ?? ''),
+        '',
+        '',
+        escapeCsvCell(cols[3] ?? '')
+      ].join(',')
+    );
+  }
+  return migrated;
+}
+
 function formatCsvRow(row: CandidateCsvRow): string {
+  const yearsText = Number.isFinite(row.yearsExperience) ? String(row.yearsExperience) : '0';
   return [
     escapeCsvCell(row.name),
     escapeCsvCell(row.phone ?? ''),
     escapeCsvCell(row.email ?? ''),
+    escapeCsvCell(row.location ?? ''),
+    escapeCsvCell(yearsText),
     escapeCsvCell(row.capturedAt)
   ].join(',');
 }

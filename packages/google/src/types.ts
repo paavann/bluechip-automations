@@ -14,6 +14,8 @@ export interface CandidateCsvRow {
   name: string;
   phone: string | null;
   email: string | null;
+  location: string | null;
+  yearsExperience: number;
   capturedAt: string;
 }
 

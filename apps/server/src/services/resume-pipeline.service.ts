@@ -73,6 +73,8 @@ export class ResumePipelineService {
       candidateName: request.candidateName,
       phone: fallbackContact.phone,
       email: fallbackContact.email,
+      location: fallbackContact.location,
+      isInternational: fallbackContact.isInternational,
       yearsExperience: fallbackContact.yearsExperience
     });
 
@@ -91,6 +93,8 @@ export class ResumePipelineService {
         name: profile.name,
         phone: profile.phone,
         email: profile.email,
+        location: profile.location,
+        yearsExperience: profile.yearsExperience,
         capturedAt: request.capturedAt
       });
     });

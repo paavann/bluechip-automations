@@ -17,7 +17,10 @@ export interface ExtractedCandidateProfile {
   name: string;
   phone: string | null;
   email: string | null;
+  location: string | null;
+  isInternational: boolean;
   yearsExperience: number;
+  coreAim: string | null;
 }
 
 export type ResumeProcessStatus = 'processed' | 'duplicate' | 'unreadable' | 'error';

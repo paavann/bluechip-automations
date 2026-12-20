@@ -11,5 +11,7 @@ export interface ParsedResumeResult {
 export interface FallbackContactExtraction {
   email: string | null;
   phone: string | null;
+  location: string | null;
+  isInternational: boolean;
   yearsExperience: number;
 }

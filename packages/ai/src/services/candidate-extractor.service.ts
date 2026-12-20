@@ -9,6 +9,8 @@ export interface ExtractionFallbacks {
   candidateName: string;
   phone: string | null;
   email: string | null;
+  location: string | null;
+  isInternational: boolean;
   yearsExperience: number;
 }
 
@@ -16,7 +18,10 @@ const candidateSchema = z.object({
   name: z.string().nullable(),
   phone: z.string().nullable(),
   email: z.string().nullable(),
-  yearsExperience: z.number().min(0).max(50)
+  location: z.string().nullable(),
+  isInternational: z.boolean(),
+  yearsExperience: z.number().min(0).max(50),
+  coreAim: z.string().nullable()
 });
 
 export async function extractCandidateProfileWithAi(
@@ -41,14 +46,26 @@ export async function extractCandidateProfileWithAi(
     });
 
     const parsed = result.output;
+    const resolvedLocation = cleanString(parsed.location) ?? fallbacks.location;
+    const resolvedPhone = cleanString(parsed.phone) ?? fallbacks.phone;
+    const resolvedYears =
+      Number.isFinite(parsed.yearsExperience) && parsed.yearsExperience >= 0
+        ? Math.round(parsed.yearsExperience)
+        : fallbacks.yearsExperience;
+
+    const resolvedIsInternational =
+      cleanString(parsed.location) !== null
+        ? Boolean(parsed.isInternational)
+        : fallbacks.isInternational || Boolean(parsed.isInternational);
+
     return {
       name: cleanString(parsed.name) ?? fallbacks.candidateName,
-      phone: cleanString(parsed.phone) ?? fallbacks.phone,
+      phone: resolvedPhone,
       email: cleanString(parsed.email) ?? fallbacks.email,
-      yearsExperience:
-        Number.isFinite(parsed.yearsExperience) && parsed.yearsExperience >= 0
-          ? Math.round(parsed.yearsExperience)
-          : fallbacks.yearsExperience
+      location: resolvedLocation,
+      isInternational: resolvedIsInternational,
+      yearsExperience: resolvedYears,
+      coreAim: cleanString(parsed.coreAim)
     };
   } catch {
     return buildFallbackProfile(fallbacks);
@@ -60,7 +77,10 @@ function buildFallbackProfile(fallbacks: ExtractionFallbacks): ExtractedCandidat
     name: fallbacks.candidateName,
     phone: fallbacks.phone,
     email: fallbacks.email,
-    yearsExperience: fallbacks.yearsExperience
+    location: fallbacks.location,
+    isInternational: fallbacks.isInternational,
+    yearsExperience: fallbacks.yearsExperience,
+    coreAim: null
   };
 }
 
