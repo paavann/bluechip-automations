@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   extractCandidateProfileWithAi,
+  generatePersonalizedLinkedInMessageWithAi,
   generateResumeCritiqueWithAi,
   type AiProviderConfig
 } from '@bluechip-automations/ai';
@@ -78,10 +79,13 @@ export class ResumePipelineService {
       yearsExperience: fallbackContact.yearsExperience
     });
 
-    const critiqueResult = await generateResumeCritiqueWithAi(this.deps.aiConfig, parsed.text, {
-      profile,
-      fileName: request.fileName
-    });
+    const [critiqueResult, personalizedMessage] = await Promise.all([
+      generateResumeCritiqueWithAi(this.deps.aiConfig, parsed.text, {
+        profile,
+        fileName: request.fileName
+      }),
+      generatePersonalizedLinkedInMessageWithAi(this.deps.aiConfig, parsed.text, profile)
+    ]);
 
     const pricing = calculatePricing(profile.yearsExperience, {
       isInternational: profile.isInternational,
@@ -135,7 +139,8 @@ export class ResumePipelineService {
         draftId: draftOutcome.draftId,
         candidateEmail: profile.email,
         status: 'draft_pending',
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        personalizedMessage
       });
     }
 
@@ -144,6 +149,10 @@ export class ResumePipelineService {
         candidateName: profile.name,
         email: profile.email,
         phone: profile.phone,
+        location: profile.location,
+        isInternational: profile.isInternational,
+        yearsExperience: profile.yearsExperience,
+        coreAim: profile.coreAim,
         csvUpdated: csvOutcome.success,
         draftId: draftOutcome.draftId,
         aiProvider: critiqueResult.providerUsed

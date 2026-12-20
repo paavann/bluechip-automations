@@ -9,26 +9,7 @@ export async function sendMessageInActiveThread(message: string): Promise<boolea
   input.focus();
   await sleep(400);
 
-  // Select existing editor content without destroying LinkedIn's internal <p> node.
-  const selection = window.getSelection();
-  if (selection) {
-    const range = document.createRange();
-    range.selectNodeContents(input);
-    selection.removeAllRanges();
-    selection.addRange(range);
-  }
-
-  const inserted = document.execCommand('insertText', false, message);
-  if (!inserted || (input.textContent ?? '').trim().length === 0) {
-    const p = input.querySelector('p') ?? document.createElement('p');
-    p.textContent = message;
-    if (!p.isConnected) {
-      input.replaceChildren(p);
-    }
-  }
-
-  input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: message }));
-  input.dispatchEvent(new Event('change', { bubbles: true }));
+  insertMultilineComposerText(input, message);
   await sleep(800);
 
   const sendBtn = await waitForEnabledSendButton(5000);
@@ -47,6 +28,44 @@ export async function sendMessageInActiveThread(message: string): Promise<boolea
   );
   await sleep(1500);
   return isComposerEmpty(input);
+}
+
+function insertMultilineComposerText(input: HTMLElement, rawMessage: string): void {
+  const normalized = rawMessage.replace(/\r\n/g, '\n');
+  const selection = window.getSelection();
+  if (selection) {
+    const range = document.createRange();
+    range.selectNodeContents(input);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  // For single-line messages try execCommand first; for multi-paragraph messages write <p> blocks
+  // so LinkedIn's rich-text composer preserves blank lines and bullet points without early send.
+  const isMultiline = normalized.includes('\n');
+  const insertedSingle = !isMultiline && document.execCommand('insertText', false, normalized);
+
+  if (!insertedSingle || (input.textContent ?? '').trim().length === 0) {
+    const nodes = buildParagraphNodes(normalized);
+    input.replaceChildren(...nodes);
+  }
+
+  input.dispatchEvent(
+    new InputEvent('input', { bubbles: true, inputType: 'insertText', data: normalized })
+  );
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function buildParagraphNodes(text: string): HTMLElement[] {
+  return text.split('\n').map((line) => {
+    const p = document.createElement('p');
+    if (line.length === 0) {
+      p.appendChild(document.createElement('br'));
+    } else {
+      p.textContent = line;
+    }
+    return p;
+  });
 }
 
 function findVisibleComposer(): HTMLElement | null {

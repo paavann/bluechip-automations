@@ -24,3 +24,6 @@ export const DEFAULT_POLL_INTERVAL_MINUTES = 10;
 export const MIN_POLL_INTERVAL_MINUTES = 2;
 export const MAX_POLL_INTERVAL_MINUTES = 60;
 export const MAX_THREAD_AGE_DAYS = 30;
+
+export const BLUECHIP_LAUNCHPAD_URL = 'https://bluechipcircle.net/';
+export const BLUECHIP_WHATSAPP_URL = 'https://chat.whatsapp.com/HvHFa1EIOAxDU0zL80P3BV';

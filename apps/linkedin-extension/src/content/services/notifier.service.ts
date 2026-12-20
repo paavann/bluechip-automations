@@ -34,7 +34,9 @@ export async function dispatchLinkedInNotifications(
 
     await openConversationThread(threadEl);
 
-    const message = buildLinkedInFollowupMessage(job.firstName, job.candidateName);
+    const message =
+      job.personalizedMessage?.trim() ||
+      buildLinkedInFollowupMessage(job.firstName, job.candidateName);
     const sent = await sendMessageInActiveThread(message);
 
     results.push(

@@ -69,6 +69,7 @@ export interface LinkedInNotificationJob {
   candidateEmail: string | null;
   status: CandidateWorkflowStatus;
   createdAt: string;
+  personalizedMessage?: string;
   sentDetectedAt?: string;
   notifiedAt?: string;
   error?: string;
