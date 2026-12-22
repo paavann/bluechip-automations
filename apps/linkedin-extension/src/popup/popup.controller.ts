@@ -2,6 +2,7 @@ import type {
   ExtensionMessage,
   ExtensionSettings,
   PopupStateResponse,
+  ProposalBatchSummary,
   ScanSummary
 } from '../shared/types.js';
 
@@ -22,6 +23,15 @@ export async function triggerManualScan(): Promise<{ ok: boolean; summary: ScanS
   return (await chrome.runtime.sendMessage({
     type: 'SCAN_NOW'
   } satisfies ExtensionMessage)) as { ok: boolean; summary: ScanSummary | null };
+}
+
+export async function triggerManualProposals(): Promise<{
+  ok: boolean;
+  summary: ProposalBatchSummary | null;
+}> {
+  return (await chrome.runtime.sendMessage({
+    type: 'RUN_PROPOSALS_NOW'
+  } satisfies ExtensionMessage)) as { ok: boolean; summary: ProposalBatchSummary | null };
 }
 
 export async function retryQueuedItems(): Promise<void> {

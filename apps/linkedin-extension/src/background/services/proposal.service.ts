@@ -1,6 +1,15 @@
+import { PROPOSAL_DEFAULTS } from '@bluechip-automations/shared';
 import { getRuntimeState, getSettings, updateRuntimeState } from '../../shared/storage.js';
-import type { ExtensionMessage, ProposalBatchSummary } from '../../shared/types.js';
-import { fetchProposalState } from './backend.service.js';
+import type {
+  ExtensionMessage,
+  FollowupDispatchSummary,
+  ProposalBatchSummary
+} from '../../shared/types.js';
+import {
+  acknowledgeFollowup,
+  fetchPendingFollowups,
+  fetchProposalState
+} from './backend.service.js';
 import {
   closeTabSafely,
   openServiceMarketplaceTab,
@@ -122,4 +131,43 @@ function formatProposalResult(summary: ProposalBatchSummary | null, dryRun: bool
     parts.push(`${summary.failedCount} failed (${summary.lastError ?? 'see console'})`);
   }
   return parts.join(' • ');
+}
+
+export async function dispatchDueProposalFollowups(tabId: number): Promise<number> {
+  const settings = await getSettings();
+  if (!settings.autoFollowupProposals) return 0;
+
+  const followups = await fetchPendingFollowups(settings.serverUrl);
+  if (followups.length === 0) return 0;
+
+  const proposalState = await fetchProposalState(settings.serverUrl);
+  const senderName = proposalState?.config.senderName ?? PROPOSAL_DEFAULTS.SENDER_NAME;
+
+  const dispatchResult = await sendMessageToTabWithInjectFallback<FollowupDispatchSummary>(tabId, {
+    type: 'SEND_PROPOSAL_FOLLOWUPS',
+    followups,
+    senderName
+  } satisfies ExtensionMessage);
+
+  if (!dispatchResult) return 0;
+
+  if (dispatchResult.pausedReason) {
+    await pauseForAuthWall(dispatchResult.pausedReason);
+    return 0;
+  }
+
+  let sentCount = 0;
+  for (const ack of dispatchResult.results) {
+    await acknowledgeFollowup(settings.serverUrl, ack);
+    if (ack.status === 'sent') sentCount++;
+  }
+
+  if (sentCount > 0) {
+    await updateRuntimeState((curr) => ({
+      ...curr,
+      lastResult: `Sent ${sentCount} resume follow-up(s)`
+    }));
+  }
+
+  return sentCount;
 }

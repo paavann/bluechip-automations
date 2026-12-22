@@ -20,8 +20,12 @@
 
     <section class="stats-grid">
       <div class="stat-card">
-        <span class="stat-label">Processed</span>
+        <span class="stat-label">Resumes</span>
         <strong id="processedCount">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Proposals Today</span>
+        <strong id="proposalsToday">0/20</strong>
       </div>
       <div class="stat-card">
         <span class="stat-label">Queued</span>
@@ -42,6 +46,16 @@
       <label class="toggle-row">
         <span>Auto-watch pinned tab</span>
         <input id="enabledToggle" type="checkbox">
+      </label>
+
+      <label class="toggle-row">
+        <span>Auto-send Service Proposals</span>
+        <input id="autoProposalsToggle" type="checkbox">
+      </label>
+
+      <label class="toggle-row">
+        <span>Auto-follow-up for Resumes</span>
+        <input id="autoFollowupToggle" type="checkbox">
       </label>
 
       <label class="toggle-row">
@@ -67,6 +81,7 @@
 
     <section class="actions">
       <button id="scanNowBtn" class="btn btn-primary" type="button">Scan Now</button>
+      <button id="runProposalsBtn" class="btn btn-secondary" type="button">Send Proposals</button>
       <button id="retryQueueBtn" class="btn btn-secondary" type="button">Retry Queued</button>
       <button id="resumeBtn" class="btn btn-warning hidden" type="button">Resume Watcher</button>
     </section>

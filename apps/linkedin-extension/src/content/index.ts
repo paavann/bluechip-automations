@@ -2,6 +2,7 @@ import { LINKEDIN_URLS } from '@bluechip-automations/shared';
 import type { ExtensionMessage } from '../shared/types.js';
 import { fetchUrlAsBase64 } from './dom/attachment.reader.js';
 import { startInboxObserver } from './observers/inbox.observer.js';
+import { dispatchProposalFollowups } from './services/followup.service.js';
 import { scanMessagingInbox } from './services/inbox-scanner.service.js';
 import { dispatchLinkedInNotifications } from './services/notifier.service.js';
 import { runProposalBatchOnPage } from './services/proposal-runner.service.js';
@@ -36,6 +37,17 @@ if (!globalScope[WATCHER_INIT_KEY]) {
           isScanning = true;
           try {
             const summary = await dispatchLinkedInNotifications(message.jobs);
+            sendResponse(summary);
+          } finally {
+            isScanning = false;
+          }
+          return;
+        }
+
+        case 'SEND_PROPOSAL_FOLLOWUPS': {
+          isScanning = true;
+          try {
+            const summary = await dispatchProposalFollowups(message.followups, message.senderName);
             sendResponse(summary);
           } finally {
             isScanning = false;

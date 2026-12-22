@@ -33,6 +33,9 @@ export function renderPopup(data: PopupStateResponse): void {
   }
 
   getElement<HTMLElement>('processedCount').textContent = String(state.processedCount);
+  const dryTag = state.proposalDryRun ? ' (Dry)' : '';
+  getElement<HTMLElement>('proposalsToday').textContent =
+    `${state.proposalsSubmittedToday}/${state.proposalDailyLimit}${dryTag}`;
   getElement<HTMLElement>('queuedCount').textContent = String(state.pendingQueue.length);
 
   const backendEl = getElement<HTMLElement>('backendStatus');
@@ -43,11 +46,14 @@ export function renderPopup(data: PopupStateResponse): void {
   getElement<HTMLElement>('lastResult').textContent = state.lastResult;
 
   getElement<HTMLInputElement>('enabledToggle').checked = settings.enabled;
+  getElement<HTMLInputElement>('autoProposalsToggle').checked = settings.autoSubmitProposals;
+  getElement<HTMLInputElement>('autoFollowupToggle').checked = settings.autoFollowupProposals;
   getElement<HTMLInputElement>('unreadOnlyToggle').checked = settings.unreadOnly;
   getElement<HTMLInputElement>('notifyToggle').checked = settings.autoNotifyOnEmailSent;
   getElement<HTMLInputElement>('pollIntervalInput').value = String(settings.pollIntervalMinutes);
   getElement<HTMLInputElement>('serverUrlInput').value = settings.serverUrl;
 
+  getElement<HTMLButtonElement>('runProposalsBtn').disabled = !backendHealthy;
   retryQueueBtn.disabled = state.pendingQueue.length === 0;
 }
 

@@ -11,12 +11,13 @@ import type { ExtensionMessage, ProposalBatchSummary, ScanSummary } from '../../
 import {
   acknowledgeBackfillJob,
   fetchPendingBackfillJob,
+  fetchPendingFollowups,
   fetchPendingNotifications,
   flushPendingQueue,
   reloadIfBackendUpdatedExtension
 } from './backend.service.js';
 import { dispatchPendingNotifications } from './notification.service.js';
-import { runStep7Proposals } from './proposal.service.js';
+import { dispatchDueProposalFollowups, runStep7Proposals } from './proposal.service.js';
 import {
   ensureMessagingTabReady,
   pauseForAuthWall,
@@ -77,14 +78,15 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
     }
 
     const notifiedCount = await dispatchPendingNotifications(tab.id);
+    const followupCount = await dispatchDueProposalFollowups(tab.id);
 
     if (!summary) {
       await updateRuntimeState((curr) => ({
         ...curr,
         lastScanAt: new Date().toISOString(),
         lastResult:
-          notifiedCount > 0
-            ? `Notified ${notifiedCount} • inbox tab still loading`
+          notifiedCount > 0 || followupCount > 0
+            ? `Notified ${notifiedCount} • followed up ${followupCount}`
             : 'LinkedIn tab not ready yet'
       }));
       return null;
@@ -93,7 +95,7 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
     await updateRuntimeState((curr) => ({
       ...curr,
       lastScanAt: new Date().toISOString(),
-      lastResult: formatScanResult(summary, notifiedCount)
+      lastResult: formatScanResult(summary, notifiedCount, followupCount)
     }));
 
     if (trigger === 'alarm') {
@@ -134,14 +136,17 @@ export async function runQueuedBackendTasks(): Promise<void> {
     return;
   }
 
-  const [pendingBackfill, pendingNotifications] = await Promise.all([
+  const [pendingBackfill, pendingNotifications, pendingFollowups] = await Promise.all([
     fetchPendingBackfillJob(settings.serverUrl),
     settings.autoNotifyOnEmailSent
       ? fetchPendingNotifications(settings.serverUrl)
+      : Promise.resolve([]),
+    settings.autoFollowupProposals
+      ? fetchPendingFollowups(settings.serverUrl)
       : Promise.resolve([])
   ]);
 
-  if (!pendingBackfill && pendingNotifications.length === 0) {
+  if (!pendingBackfill && pendingNotifications.length === 0 && pendingFollowups.length === 0) {
     return;
   }
 
@@ -156,6 +161,10 @@ export async function runQueuedBackendTasks(): Promise<void> {
 
     if (settings.autoNotifyOnEmailSent && (pendingNotifications.length > 0 || pendingBackfill)) {
       await dispatchPendingNotifications(tab.id);
+    }
+
+    if (settings.autoFollowupProposals && pendingFollowups.length > 0) {
+      await dispatchDueProposalFollowups(tab.id);
     }
   } finally {
     await setScanLocked(false);
@@ -222,7 +231,11 @@ async function executeBackfillJob(
   return summary;
 }
 
-function formatScanResult(summary: ScanSummary, notifiedCount: number): string {
+function formatScanResult(
+  summary: ScanSummary,
+  notifiedCount: number,
+  followupCount = 0
+): string {
   const parts: string[] = [];
   if (summary.capturedCount > 0) {
     parts.push(`Captured ${summary.capturedCount} resume(s)`);
@@ -234,6 +247,9 @@ function formatScanResult(summary: ScanSummary, notifiedCount: number): string {
   }
   if (notifiedCount > 0) {
     parts.push(`notified ${notifiedCount}`);
+  }
+  if (followupCount > 0) {
+    parts.push(`followed up ${followupCount}`);
   }
   return parts.join(' • ');
 }

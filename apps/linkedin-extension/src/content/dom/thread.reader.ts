@@ -2,6 +2,7 @@ import {
   isLinkedInTimestampBeforeDate,
   isLinkedInTimestampInRange,
   isLinkedInTimestampWithinMaxAge,
+  namesAreSimilar,
   parseIsoDateOnly
 } from '@bluechip-automations/shared';
 import { randomDelayMs, sleep } from '../../shared/timing.js';
@@ -210,7 +211,7 @@ function matchThreadInDom(candidateName: string, threadId: string): HTMLElement 
 
   for (const el of allThreads) {
     const elName = getThreadCandidateName(el);
-    if (elName && isFuzzyNameMatch(elName, candidateName)) {
+    if (elName && (isFuzzyNameMatch(elName, candidateName) || namesAreSimilar(elName, candidateName))) {
       return el;
     }
   }

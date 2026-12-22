@@ -1,7 +1,9 @@
 import type {
   CapturedResumeCandidate,
+  FollowupAckRequest,
   LinkedInNotificationJob,
   NotificationAckRequest,
+  PendingFollowupJob,
   ProposalRuntimeConfig,
   ProposalSubmittedRequest,
   ResumeProcessRequest
@@ -66,6 +68,11 @@ export interface NotificationDispatchSummary {
   pausedReason?: string | null;
 }
 
+export interface FollowupDispatchSummary {
+  results: FollowupAckRequest[];
+  pausedReason?: string | null;
+}
+
 export interface BackfillDateRangeSpec {
   startDate: string;
   endDate: string;
@@ -109,5 +116,6 @@ export type ExtensionMessage =
       config: ProposalRuntimeConfig;
     }
   | { type: 'SEND_LINKEDIN_NOTIFICATIONS'; jobs: LinkedInNotificationJob[] }
+  | { type: 'SEND_PROPOSAL_FOLLOWUPS'; followups: PendingFollowupJob[]; senderName: string }
   | { type: 'FETCH_BLOB_URL'; url: string }
   | { type: 'WAIT_CAPTURED_DOWNLOAD'; timeoutMs?: number };

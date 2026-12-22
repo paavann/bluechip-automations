@@ -2,6 +2,7 @@ import {
   fetchPopupState,
   resumeWatcher,
   retryQueuedItems,
+  triggerManualProposals,
   triggerManualScan,
   updateExtensionSettings
 } from './popup.controller.js';
@@ -19,6 +20,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const target = e.currentTarget as HTMLInputElement;
     void (async () => {
       await updateExtensionSettings({ enabled: target.checked });
+      await refreshView();
+    })();
+  });
+
+  getElement<HTMLInputElement>('autoProposalsToggle').addEventListener('change', (e) => {
+    const target = e.currentTarget as HTMLInputElement;
+    void (async () => {
+      await updateExtensionSettings({ autoSubmitProposals: target.checked });
+      await refreshView();
+    })();
+  });
+
+  getElement<HTMLInputElement>('autoFollowupToggle').addEventListener('change', (e) => {
+    const target = e.currentTarget as HTMLInputElement;
+    void (async () => {
+      await updateExtensionSettings({ autoFollowupProposals: target.checked });
       await refreshView();
     })();
   });
@@ -66,6 +83,21 @@ document.addEventListener('DOMContentLoaded', () => {
       } finally {
         btn.disabled = false;
         btn.textContent = 'Scan Now';
+      }
+    })();
+  });
+
+  getElement<HTMLButtonElement>('runProposalsBtn').addEventListener('click', () => {
+    void (async () => {
+      const btn = getElement<HTMLButtonElement>('runProposalsBtn');
+      btn.disabled = true;
+      btn.textContent = 'Sending...';
+      try {
+        await triggerManualProposals();
+        await refreshView();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send Proposals';
       }
     })();
   });

@@ -2,10 +2,13 @@ import {
   API_ROUTES,
   type BackfillAckRequest,
   type BackfillDateRangeJob,
+  type FollowupAckRequest,
   type HealthResponse,
   type LinkedInNotificationJob,
   type NotificationAckRequest,
   type PendingBackfillResponse,
+  type PendingFollowupJob,
+  type PendingFollowupsResponse,
   type PendingNotificationsResponse,
   type ProposalStateResponse,
   type ProposalSubmittedRequest,
@@ -241,6 +244,33 @@ export async function recordSubmittedProposal(
       remainingTodayCount: 0,
       error: err instanceof Error ? err.message : 'Backend unreachable'
     };
+  }
+}
+
+export async function fetchPendingFollowups(serverUrl: string): Promise<PendingFollowupJob[]> {
+  try {
+    const res = await fetch(`${serverUrl}${API_ROUTES.PROPOSALS_FOLLOWUPS_PENDING}`);
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => null)) as PendingFollowupsResponse | null;
+    return Array.isArray(data?.followups) ? data.followups : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function acknowledgeFollowup(
+  serverUrl: string,
+  ack: FollowupAckRequest
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${serverUrl}${API_ROUTES.PROPOSALS_FOLLOWUPS_ACK}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ack)
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 
