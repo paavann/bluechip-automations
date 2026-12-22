@@ -15,11 +15,13 @@ import {
 } from '../services/alarm.service.js';
 import {
   checkBackendHealth,
+  fetchProposalState,
   flushPendingQueue,
+  recordSubmittedProposal,
   submitResumeToBackend
 } from '../services/backend.service.js';
 import { waitForCapturedDownload } from '../services/download.service.js';
-import { runScan } from '../services/scan.service.js';
+import { runProposalsManually, runScan } from '../services/scan.service.js';
 import { keepTabAwake, pauseForAuthWall, refreshBadge } from '../services/tab.service.js';
 
 export async function handleRuntimeMessage(
@@ -85,6 +87,18 @@ export async function handleRuntimeMessage(
       return await submitResumeToBackend(req);
     }
 
+    case 'RECORD_SUBMITTED_PROPOSAL': {
+      const settings = await getSettings();
+      const result = await recordSubmittedProposal(settings.serverUrl, message.proposal);
+      if (result.success) {
+        await updateRuntimeState((curr) => ({
+          ...curr,
+          proposalsSubmittedToday: result.submittedTodayCount
+        }));
+      }
+      return result;
+    }
+
     case 'REPORT_AUTH_WALL': {
       await pauseForAuthWall(message.reason);
       return { ok: true };
@@ -92,6 +106,11 @@ export async function handleRuntimeMessage(
 
     case 'SCAN_NOW': {
       const summary = await runScan('manual');
+      return { ok: true, summary };
+    }
+
+    case 'RUN_PROPOSALS_NOW': {
+      const summary = await runProposalsManually();
       return { ok: true, summary };
     }
 
@@ -121,8 +140,23 @@ export async function handleRuntimeMessage(
     case 'GET_POPUP_STATE': {
       await ensurePollAlarmExists();
       const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
-      const backendHealthy = await checkBackendHealth(settings.serverUrl);
-      const response: PopupStateResponse = { settings, state, backendHealthy };
+      const [backendHealthy, proposalState] = await Promise.all([
+        checkBackendHealth(settings.serverUrl),
+        fetchProposalState(settings.serverUrl)
+      ]);
+      const syncedState = proposalState
+        ? {
+            ...state,
+            proposalsSubmittedToday: proposalState.submittedTodayCount,
+            proposalDailyLimit: proposalState.config.dailyLimit,
+            proposalDryRun: proposalState.config.dryRun
+          }
+        : state;
+      const response: PopupStateResponse = {
+        settings,
+        state: syncedState,
+        backendHealthy
+      };
       return response;
     }
 

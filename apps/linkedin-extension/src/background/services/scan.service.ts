@@ -7,7 +7,7 @@ import {
   updateRuntimeState
 } from '../../shared/storage.js';
 import { randomDelayMs, sleep } from '../../shared/timing.js';
-import type { ExtensionMessage, ScanSummary } from '../../shared/types.js';
+import type { ExtensionMessage, ProposalBatchSummary, ScanSummary } from '../../shared/types.js';
 import {
   acknowledgeBackfillJob,
   fetchPendingBackfillJob,
@@ -16,6 +16,7 @@ import {
   reloadIfBackendUpdatedExtension
 } from './backend.service.js';
 import { dispatchPendingNotifications } from './notification.service.js';
+import { runStep7Proposals } from './proposal.service.js';
 import {
   ensureMessagingTabReady,
   pauseForAuthWall,
@@ -95,7 +96,25 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
       lastResult: formatScanResult(summary, notifiedCount)
     }));
 
+    if (trigger === 'alarm') {
+      await runStep7Proposals('alarm');
+    }
+
     return summary;
+  } finally {
+    await setScanLocked(false);
+    await refreshBadge();
+  }
+}
+
+export async function runProposalsManually(): Promise<ProposalBatchSummary | null> {
+  const state = await getRuntimeState();
+  if (state.pausedReason) return null;
+  if (await isScanLocked()) return null;
+
+  await setScanLocked(true);
+  try {
+    return await runStep7Proposals('manual');
   } finally {
     await setScanLocked(false);
     await refreshBadge();

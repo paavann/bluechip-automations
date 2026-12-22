@@ -7,6 +7,9 @@ import {
   type NotificationAckRequest,
   type PendingBackfillResponse,
   type PendingNotificationsResponse,
+  type ProposalStateResponse,
+  type ProposalSubmittedRequest,
+  type ProposalSubmittedResponse,
   type ResumeProcessRequest,
   type ResumeProcessResponse
 } from '@bluechip-automations/shared';
@@ -192,6 +195,52 @@ export async function acknowledgeBackfillJob(
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+export async function fetchProposalState(serverUrl: string): Promise<ProposalStateResponse | null> {
+  try {
+    const res = await fetch(`${serverUrl}${API_ROUTES.PROPOSALS_STATE}`);
+    if (!res.ok) return null;
+    return (await res.json().catch(() => null)) as ProposalStateResponse | null;
+  } catch {
+    return null;
+  }
+}
+
+export async function recordSubmittedProposal(
+  serverUrl: string,
+  proposal: ProposalSubmittedRequest
+): Promise<ProposalSubmittedResponse> {
+  try {
+    const res = await fetch(`${serverUrl}${API_ROUTES.PROPOSALS_SUBMITTED}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(proposal)
+    });
+    const data = (await res.json().catch(() => null)) as ProposalSubmittedResponse | null;
+    if (!res.ok) {
+      return {
+        success: false,
+        submittedTodayCount: data?.submittedTodayCount ?? 0,
+        remainingTodayCount: data?.remainingTodayCount ?? 0,
+        error: data?.error || `Server returned HTTP ${res.status}`
+      };
+    }
+    return (
+      data ?? {
+        success: true,
+        submittedTodayCount: 0,
+        remainingTodayCount: 0
+      }
+    );
+  } catch (err) {
+    return {
+      success: false,
+      submittedTodayCount: 0,
+      remainingTodayCount: 0,
+      error: err instanceof Error ? err.message : 'Backend unreachable'
+    };
   }
 }
 

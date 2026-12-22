@@ -23,7 +23,8 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.linkedin.com/messaging/*"
+        "https://www.linkedin.com/messaging/*",
+        "https://www.linkedin.com/service-marketplace/*"
       ],
       "js": [
         "content.js"

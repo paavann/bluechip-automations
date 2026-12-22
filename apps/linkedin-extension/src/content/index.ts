@@ -4,6 +4,7 @@ import { fetchUrlAsBase64 } from './dom/attachment.reader.js';
 import { startInboxObserver } from './observers/inbox.observer.js';
 import { scanMessagingInbox } from './services/inbox-scanner.service.js';
 import { dispatchLinkedInNotifications } from './services/notifier.service.js';
+import { runProposalBatchOnPage } from './services/proposal-runner.service.js';
 
 const WATCHER_INIT_KEY = '__bluechipLinkedInWatcherInitialized';
 const globalScope = globalThis as unknown as Record<string, unknown>;
@@ -42,6 +43,21 @@ if (!globalScope[WATCHER_INIT_KEY]) {
           return;
         }
 
+        case 'RUN_PROPOSAL_BATCH': {
+          isScanning = true;
+          try {
+            const summary = await runProposalBatchOnPage(
+              message.processedCardIds,
+              message.remainingTodayCount,
+              message.config
+            );
+            sendResponse(summary);
+          } finally {
+            isScanning = false;
+          }
+          return;
+        }
+
         case 'FETCH_BLOB_URL': {
           const result = await fetchUrlAsBase64(message.url);
           sendResponse(result);
@@ -66,7 +82,7 @@ if (!globalScope[WATCHER_INIT_KEY]) {
       type: 'REPORT_AUTH_WALL',
       reason: 'LinkedIn requires login or security checkpoint verification.'
     } satisfies ExtensionMessage);
-  } else {
+  } else if (window.location.href.startsWith(LINKEDIN_URLS.MESSAGING)) {
     startInboxObserver(() => isScanning);
     void chrome.runtime.sendMessage({ type: 'CONTENT_READY' } satisfies ExtensionMessage);
   }

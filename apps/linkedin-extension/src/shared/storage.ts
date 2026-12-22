@@ -2,7 +2,8 @@ import {
   DEFAULT_POLL_INTERVAL_MINUTES,
   DEFAULT_SERVER_URL,
   MAX_POLL_INTERVAL_MINUTES,
-  MIN_POLL_INTERVAL_MINUTES
+  MIN_POLL_INTERVAL_MINUTES,
+  PROPOSAL_DEFAULTS
 } from '@bluechip-automations/shared';
 import type {
   CapturedDownloadResult,
@@ -19,6 +20,8 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,
   unreadOnly: true,
   autoNotifyOnEmailSent: true,
+  autoSubmitProposals: true,
+  autoFollowupProposals: true,
   pollIntervalMinutes: DEFAULT_POLL_INTERVAL_MINUTES,
   serverUrl: DEFAULT_SERVER_URL
 };
@@ -26,8 +29,12 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 export const DEFAULT_RUNTIME_STATE: ExtensionRuntimeState = {
   pausedReason: null,
   lastScanAt: null,
+  lastProposalScanAt: null,
   lastResult: 'Idle',
   processedCount: 0,
+  proposalsSubmittedToday: 0,
+  proposalDailyLimit: PROPOSAL_DEFAULTS.DAILY_LIMIT,
+  proposalDryRun: PROPOSAL_DEFAULTS.DRY_RUN,
   processedKeys: [],
   pendingQueue: []
 };
@@ -41,6 +48,10 @@ export async function getSettings(): Promise<ExtensionSettings> {
     unreadOnly: raw.unreadOnly ?? DEFAULT_SETTINGS.unreadOnly,
     autoNotifyOnEmailSent:
       raw.autoNotifyOnEmailSent ?? DEFAULT_SETTINGS.autoNotifyOnEmailSent,
+    autoSubmitProposals:
+      raw.autoSubmitProposals ?? DEFAULT_SETTINGS.autoSubmitProposals,
+    autoFollowupProposals:
+      raw.autoFollowupProposals ?? DEFAULT_SETTINGS.autoFollowupProposals,
     pollIntervalMinutes: clampPollInterval(
       raw.pollIntervalMinutes ?? DEFAULT_SETTINGS.pollIntervalMinutes
     ),
@@ -57,6 +68,10 @@ export async function updateSettings(
     unreadOnly: patch.unreadOnly ?? current.unreadOnly,
     autoNotifyOnEmailSent:
       patch.autoNotifyOnEmailSent ?? current.autoNotifyOnEmailSent,
+    autoSubmitProposals:
+      patch.autoSubmitProposals ?? current.autoSubmitProposals,
+    autoFollowupProposals:
+      patch.autoFollowupProposals ?? current.autoFollowupProposals,
     pollIntervalMinutes: clampPollInterval(
       patch.pollIntervalMinutes ?? current.pollIntervalMinutes
     ),
@@ -74,8 +89,12 @@ export async function getRuntimeState(): Promise<ExtensionRuntimeState> {
   return {
     pausedReason: raw.pausedReason ?? null,
     lastScanAt: raw.lastScanAt ?? null,
+    lastProposalScanAt: raw.lastProposalScanAt ?? null,
     lastResult: raw.lastResult ?? 'Idle',
     processedCount: raw.processedCount ?? 0,
+    proposalsSubmittedToday: raw.proposalsSubmittedToday ?? 0,
+    proposalDailyLimit: raw.proposalDailyLimit ?? PROPOSAL_DEFAULTS.DAILY_LIMIT,
+    proposalDryRun: raw.proposalDryRun ?? PROPOSAL_DEFAULTS.DRY_RUN,
     processedKeys: Array.isArray(raw.processedKeys) ? raw.processedKeys : [],
     pendingQueue: Array.isArray(raw.pendingQueue) ? raw.pendingQueue : []
   };

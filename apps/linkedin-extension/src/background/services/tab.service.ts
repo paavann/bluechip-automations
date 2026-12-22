@@ -85,6 +85,58 @@ export async function keepTabAwake(tab: chrome.tabs.Tab): Promise<void> {
   await chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => undefined);
 }
 
+export interface OpenedTabResult {
+  tab: chrome.tabs.Tab;
+  createdByExtension: boolean;
+}
+
+export async function openServiceMarketplaceTab(): Promise<OpenedTabResult | null> {
+  const existingTabs = await chrome.tabs.query({ url: LINKEDIN_URLS.SERVICE_MARKETPLACE_MATCH });
+  let tab =
+    existingTabs.find((t) =>
+      (t.url ?? '').startsWith(LINKEDIN_URLS.SERVICE_MARKETPLACE_REQUESTS)
+    ) ?? existingTabs[0];
+  let createdByExtension = false;
+
+  if (!tab?.id) {
+    tab = await chrome.tabs.create({
+      url: LINKEDIN_URLS.SERVICE_MARKETPLACE_REQUESTS,
+      active: false
+    });
+    createdByExtension = true;
+  }
+
+  if (!tab?.id) return null;
+
+  if (tab.discarded || tab.status === 'unloaded') {
+    await chrome.tabs.reload(tab.id);
+    tab = (await waitForTabComplete(tab.id)) ?? undefined;
+  } else if (tab.status !== 'complete') {
+    tab = (await waitForTabComplete(tab.id)) ?? undefined;
+  }
+
+  if (!tab?.id) return null;
+
+  if (!createdByExtension && tab.url && !tab.url.startsWith(LINKEDIN_URLS.SERVICE_MARKETPLACE_REQUESTS)) {
+    await chrome.tabs.update(tab.id, { url: LINKEDIN_URLS.SERVICE_MARKETPLACE_REQUESTS });
+    tab = (await waitForTabComplete(tab.id)) ?? undefined;
+    if (!tab?.id) return null;
+  }
+
+  if (tab.url && LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(tab.url)) {
+    await pauseForAuthWall('LinkedIn requires login or security checkpoint verification.');
+    if (createdByExtension) await closeTabSafely(tab.id);
+    return null;
+  }
+
+  return { tab, createdByExtension };
+}
+
+export async function closeTabSafely(tabId: number | undefined): Promise<void> {
+  if (!tabId) return;
+  await chrome.tabs.remove(tabId).catch(() => undefined);
+}
+
 export async function sendMessageToTabWithInjectFallback<TResponse>(
   tabId: number,
   message: unknown

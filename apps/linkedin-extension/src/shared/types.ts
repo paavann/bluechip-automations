@@ -2,6 +2,8 @@ import type {
   CapturedResumeCandidate,
   LinkedInNotificationJob,
   NotificationAckRequest,
+  ProposalRuntimeConfig,
+  ProposalSubmittedRequest,
   ResumeProcessRequest
 } from '@bluechip-automations/shared';
 
@@ -9,6 +11,8 @@ export interface ExtensionSettings {
   enabled: boolean;
   unreadOnly: boolean;
   autoNotifyOnEmailSent: boolean;
+  autoSubmitProposals: boolean;
+  autoFollowupProposals: boolean;
   pollIntervalMinutes: number;
   serverUrl: string;
 }
@@ -16,8 +20,12 @@ export interface ExtensionSettings {
 export interface ExtensionRuntimeState {
   pausedReason: string | null;
   lastScanAt: string | null;
+  lastProposalScanAt: string | null;
   lastResult: string;
   processedCount: number;
+  proposalsSubmittedToday: number;
+  proposalDailyLimit: number;
+  proposalDryRun: boolean;
   processedKeys: string[];
   pendingQueue: ResumeProcessRequest[];
 }
@@ -63,10 +71,21 @@ export interface BackfillDateRangeSpec {
   endDate: string;
 }
 
+export interface ProposalBatchSummary {
+  attemptedCards: number;
+  submittedCount: number;
+  dryRunCount: number;
+  skippedCount: number;
+  failedCount: number;
+  lastError?: string | null;
+  pausedReason?: string | null;
+}
+
 export type ExtensionMessage =
   | { type: 'CONTENT_READY' }
   | { type: 'CONVERSATION_LIST_ACTIVITY' }
   | { type: 'SCAN_NOW' }
+  | { type: 'RUN_PROPOSALS_NOW' }
   | { type: 'RETRY_QUEUE' }
   | { type: 'RESUME_WATCHER' }
   | { type: 'GET_POPUP_STATE' }
@@ -75,12 +94,19 @@ export type ExtensionMessage =
   | { type: 'ARM_DOWNLOAD_CAPTURE'; capture: Omit<PendingDownloadCapture, 'armedAt' | 'tabId'> }
   | { type: 'CANCEL_DOWNLOAD_CAPTURE' }
   | { type: 'SUBMIT_RESUME'; candidate: CapturedResumeCandidate }
+  | { type: 'RECORD_SUBMITTED_PROPOSAL'; proposal: ProposalSubmittedRequest }
   | { type: 'REPORT_AUTH_WALL'; reason: string }
   | {
       type: 'SCAN_MESSAGES';
       unreadOnly: boolean;
       processedKeys: string[];
       dateRange?: BackfillDateRangeSpec;
+    }
+  | {
+      type: 'RUN_PROPOSAL_BATCH';
+      processedCardIds: string[];
+      remainingTodayCount: number;
+      config: ProposalRuntimeConfig;
     }
   | { type: 'SEND_LINKEDIN_NOTIFICATIONS'; jobs: LinkedInNotificationJob[] }
   | { type: 'FETCH_BLOB_URL'; url: string }
