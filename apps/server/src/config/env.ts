@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AiProviderConfig, AiProviderName } from '@bluechip-automations/ai';
 import type { DriveCsvConfig, EmailDraftConfig, GoogleOAuthConfig } from '@bluechip-automations/google';
+import { PROPOSAL_DEFAULTS, type ProposalRuntimeConfig } from '@bluechip-automations/shared';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
@@ -17,6 +18,19 @@ const AI_PROVIDERS = [
   'nvidia_nim',
   'openai-compatible'
 ] as const satisfies readonly AiProviderName[];
+
+const booleanEnv = (defaultValue: boolean) =>
+  z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .transform((val) => {
+      if (typeof val === 'boolean') return val;
+      if (typeof val !== 'string' || val.trim() === '') return defaultValue;
+      const normalized = val.trim().toLowerCase();
+      if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+      if (['false', '0', 'no', 'off'].includes(normalized)) return false;
+      throw new Error(`Invalid boolean env value: ${val}`);
+    });
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -41,7 +55,40 @@ const envSchema = z.object({
   SENDER_EMAIL: z.string().default(''),
   SENDER_UPI_ID: z.string().default(''),
   GLOSSARY_ATTACHMENT_PATH: z.string().optional(),
-  DEFAULT_RECIPIENT_EMAIL: z.string().optional()
+  DEFAULT_RECIPIENT_EMAIL: z.string().optional(),
+
+  DAILY_PROPOSAL_LIMIT: z.coerce.number().int().min(1).max(200).default(PROPOSAL_DEFAULTS.DAILY_LIMIT),
+  PROPOSAL_BATCH_MAX: z.coerce.number().int().min(1).max(50).default(PROPOSAL_DEFAULTS.BATCH_MAX),
+  PROPOSAL_CHECK_INTERVAL_MINUTES: z.coerce
+    .number()
+    .int()
+    .min(5)
+    .max(1440)
+    .default(PROPOSAL_DEFAULTS.CHECK_INTERVAL_MINUTES),
+  FOLLOWUP_DELAY_HOURS: z.coerce.number().min(0).max(168).default(PROPOSAL_DEFAULTS.FOLLOWUP_DELAY_HOURS),
+  FOLLOWUP_BATCH_MAX: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(50)
+    .default(PROPOSAL_DEFAULTS.FOLLOWUP_BATCH_MAX),
+  PROPOSAL_ACTION_DELAY_MIN_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(60_000)
+    .default(PROPOSAL_DEFAULTS.ACTION_DELAY_MIN_MS),
+  PROPOSAL_ACTION_DELAY_MAX_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(120_000)
+    .default(PROPOSAL_DEFAULTS.ACTION_DELAY_MAX_MS),
+  PROPOSAL_DRY_RUN: booleanEnv(PROPOSAL_DEFAULTS.DRY_RUN),
+  PROPOSAL_FOLLOWUP_MESSAGE: z.string().default(PROPOSAL_DEFAULTS.FOLLOWUP_MESSAGE),
+  PROPOSAL_SENDER_NAME: z.string().optional(),
+  PROPOSAL_SENDER_PHONE: z.string().optional(),
+  PROPOSAL_SENDER_EMAIL: z.string().optional()
 });
 
 export interface AppConfig {
@@ -54,6 +101,7 @@ export interface AppConfig {
   googleOAuth: GoogleOAuthConfig;
   driveCsv: DriveCsvConfig;
   emailDraft: EmailDraftConfig;
+  proposals: ProposalRuntimeConfig;
 }
 
 export function resolveMonorepoRoot(): string {
@@ -129,6 +177,31 @@ export function loadAppConfig(): AppConfig {
       ...(parsed.DEFAULT_RECIPIENT_EMAIL?.trim()
         ? { fallbackRecipientEmail: parsed.DEFAULT_RECIPIENT_EMAIL.trim() }
         : {})
+    },
+    proposals: {
+      dailyLimit: parsed.DAILY_PROPOSAL_LIMIT,
+      batchMax: parsed.PROPOSAL_BATCH_MAX,
+      checkIntervalMinutes: parsed.PROPOSAL_CHECK_INTERVAL_MINUTES,
+      followupDelayHours: parsed.FOLLOWUP_DELAY_HOURS,
+      followupBatchMax: parsed.FOLLOWUP_BATCH_MAX,
+      actionDelayMinMs: parsed.PROPOSAL_ACTION_DELAY_MIN_MS,
+      actionDelayMaxMs: Math.max(
+        parsed.PROPOSAL_ACTION_DELAY_MIN_MS,
+        parsed.PROPOSAL_ACTION_DELAY_MAX_MS
+      ),
+      dryRun: parsed.PROPOSAL_DRY_RUN,
+      followupMessage:
+        parsed.PROPOSAL_FOLLOWUP_MESSAGE.trim() || PROPOSAL_DEFAULTS.FOLLOWUP_MESSAGE,
+      senderName:
+        parsed.PROPOSAL_SENDER_NAME?.trim() || PROPOSAL_DEFAULTS.SENDER_NAME,
+      senderPhone:
+        parsed.PROPOSAL_SENDER_PHONE?.trim() ||
+        parsed.SENDER_PHONE.trim() ||
+        PROPOSAL_DEFAULTS.SENDER_PHONE,
+      senderEmail:
+        parsed.PROPOSAL_SENDER_EMAIL?.trim() ||
+        parsed.SENDER_EMAIL.trim() ||
+        PROPOSAL_DEFAULTS.SENDER_EMAIL
     }
   };
 }

@@ -4,13 +4,16 @@ import type {
   BackfillDateRangeJob,
   BackfillJobStatus,
   CandidateWorkflowStatus,
-  LinkedInNotificationJob
+  LinkedInNotificationJob,
+  ProposalLeadRecord,
+  ProposalLeadStatus
 } from '@bluechip-automations/shared';
 
 export interface WorkflowStateSnapshot {
   processedDedupKeys: string[];
   jobs: LinkedInNotificationJob[];
   backfillJobs: BackfillDateRangeJob[];
+  proposalLeads: ProposalLeadRecord[];
 }
 
 export type BackfillJobPatch = Partial<
@@ -26,10 +29,15 @@ export type BackfillJobPatch = Partial<
   >
 >;
 
+export type ProposalLeadPatch = Partial<
+  Pick<ProposalLeadRecord, 'threadId' | 'followupSentAt' | 'error'>
+>;
+
 export interface StateRepository {
   hasProcessedDedupKey(dedupKey: string): Promise<boolean>;
   markDedupKeyProcessed(dedupKey: string): Promise<void>;
   upsertJob(job: LinkedInNotificationJob): Promise<void>;
+  listJobs(): Promise<LinkedInNotificationJob[]>;
   listJobsByStatus(status: CandidateWorkflowStatus): Promise<LinkedInNotificationJob[]>;
   updateJobStatus(
     id: string,
@@ -44,6 +52,13 @@ export interface StateRepository {
     id: string,
     status: BackfillJobStatus,
     patch?: BackfillJobPatch
+  ): Promise<boolean>;
+  listProposalLeads(): Promise<ProposalLeadRecord[]>;
+  upsertProposalLead(lead: ProposalLeadRecord): Promise<void>;
+  updateProposalLeadStatus(
+    id: string,
+    status: ProposalLeadStatus,
+    patch?: ProposalLeadPatch
   ): Promise<boolean>;
 }
 
@@ -78,6 +93,11 @@ export class JsonStateRepository implements StateRepository {
       state.jobs.push(job);
     }
     this.writeSnapshot(state);
+  }
+
+  async listJobs(): Promise<LinkedInNotificationJob[]> {
+    const state = this.readSnapshot();
+    return state.jobs;
   }
 
   async listJobsByStatus(status: CandidateWorkflowStatus): Promise<LinkedInNotificationJob[]> {
@@ -152,9 +172,45 @@ export class JsonStateRepository implements StateRepository {
     return true;
   }
 
+  async listProposalLeads(): Promise<ProposalLeadRecord[]> {
+    const state = this.readSnapshot();
+    return state.proposalLeads;
+  }
+
+  async upsertProposalLead(lead: ProposalLeadRecord): Promise<void> {
+    const state = this.readSnapshot();
+    const index = state.proposalLeads.findIndex(
+      (existing) => existing.id === lead.id || existing.cardId === lead.cardId
+    );
+    if (index >= 0) {
+      state.proposalLeads[index] = lead;
+    } else {
+      state.proposalLeads.push(lead);
+    }
+    this.writeSnapshot(state);
+  }
+
+  async updateProposalLeadStatus(
+    id: string,
+    status: ProposalLeadStatus,
+    patch?: ProposalLeadPatch
+  ): Promise<boolean> {
+    const state = this.readSnapshot();
+    const lead = state.proposalLeads.find((item) => item.id === id);
+    if (!lead) return false;
+
+    lead.status = status;
+    if (patch?.threadId !== undefined) lead.threadId = patch.threadId;
+    if (patch?.followupSentAt !== undefined) lead.followupSentAt = patch.followupSentAt;
+    if (patch?.error !== undefined) lead.error = patch.error;
+
+    this.writeSnapshot(state);
+    return true;
+  }
+
   private readSnapshot(): WorkflowStateSnapshot {
     if (!fs.existsSync(this.filePath)) {
-      return { processedDedupKeys: [], jobs: [], backfillJobs: [] };
+      return { processedDedupKeys: [], jobs: [], backfillJobs: [], proposalLeads: [] };
     }
 
     try {
@@ -165,10 +221,11 @@ export class JsonStateRepository implements StateRepository {
           ? parsed.processedDedupKeys
           : [],
         jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
-        backfillJobs: Array.isArray(parsed.backfillJobs) ? parsed.backfillJobs : []
+        backfillJobs: Array.isArray(parsed.backfillJobs) ? parsed.backfillJobs : [],
+        proposalLeads: Array.isArray(parsed.proposalLeads) ? parsed.proposalLeads : []
       };
     } catch {
-      return { processedDedupKeys: [], jobs: [], backfillJobs: [] };
+      return { processedDedupKeys: [], jobs: [], backfillJobs: [], proposalLeads: [] };
     }
   }
 
