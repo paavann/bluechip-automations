@@ -1,7 +1,10 @@
 param(
   [string]$Branch = "main",
   [switch]$SkipUpdate,
-  [switch]$NoChrome
+  [Alias("NoBrowser")]
+  [switch]$NoChrome,
+  [ValidateSet("auto", "edge", "chrome")]
+  [string]$Browser = "auto"
 )
 
 $ErrorActionPreference = "Continue"
@@ -38,15 +41,52 @@ function Write-Log([string]$Message) {
   Add-Content -Path $LogFile -Value "[$ts] $Message"
 }
 
-function Get-ConfiguredPort {
+function Get-EnvValue([string]$Key, [string]$DefaultValue = "") {
   $envPath = Join-Path $RepoRoot ".env"
   if (Test-Path $envPath) {
-    $line = Get-Content $envPath | Where-Object { $_ -match '^\s*PORT\s*=\s*(\d+)' } | Select-Object -First 1
-    if ($line -match '^\s*PORT\s*=\s*(\d+)') {
-      return [int]$Matches[1]
+    $pattern = "^\s*" + [regex]::Escape($Key) + "\s*=\s*(.+)$"
+    $line = Get-Content $envPath | Where-Object { $_ -match $pattern } | Select-Object -First 1
+    if ($line -match $pattern) {
+      return $Matches[1].Trim().Trim('"').Trim("'")
     }
   }
+  return $DefaultValue
+}
+
+function Get-ConfiguredPort {
+  $raw = Get-EnvValue "PORT" "3000"
+  if ($raw -match '^\d+$') {
+    return [int]$raw
+  }
   return 3000
+}
+
+function Find-BrowserPath([string[]]$Candidates) {
+  return $Candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+
+function Test-BrowserHasExtension([string]$UserDataDir) {
+  if (-not $UserDataDir -or -not (Test-Path $UserDataDir)) { return $false }
+  $prefFiles = Get-ChildItem -Path $UserDataDir -Recurse -Depth 2 -Filter "*Preferences" -ErrorAction SilentlyContinue
+  foreach ($f in $prefFiles) {
+    if (Select-String -Path $f.FullName -SimpleMatch -Quiet "linkedin-extension" -ErrorAction SilentlyContinue) {
+      return $true
+    }
+  }
+  return $false
+}
+
+function Resolve-TargetBrowser([string]$ConfiguredBrowser) {
+  $choice = ($ConfiguredBrowser | ForEach-Object { $_.ToLowerInvariant() })
+  if ($choice -eq "edge" -or $choice -eq "chrome") {
+    return $choice
+  }
+
+  $edgeUserData = "$env:LOCALAPPDATA\Microsoft\Edge\User Data"
+  $chromeUserData = "$env:LOCALAPPDATA\Google\Chrome\User Data"
+  if (Test-BrowserHasExtension $edgeUserData) { return "edge" }
+  if (Test-BrowserHasExtension $chromeUserData) { return "chrome" }
+  return "auto"
 }
 
 function Test-ServerHealthy([int]$Port) {
@@ -72,13 +112,25 @@ function Stop-RunningServer {
   }
 }
 
-function Find-ChromePath {
-  $candidates = @(
-    "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-    "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
-    "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
-  )
-  return $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$BrowserDefinitions = @{
+  chrome = @{
+    DisplayName = "Google Chrome"
+    ProcessName = "chrome"
+    Candidates  = @(
+      "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+      "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+      "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe"
+    )
+  }
+  edge   = @{
+    DisplayName = "Microsoft Edge"
+    ProcessName = "msedge"
+    Candidates  = @(
+      "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+      "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+      "$env:LOCALAPPDATA\Microsoft\Edge\Application\msedge.exe"
+    )
+  }
 }
 
 Push-Location $RepoRoot
@@ -173,17 +225,35 @@ try {
   }
 
   if (-not $NoChrome) {
-    $ChromeRunning = Get-Process -Name "chrome" -ErrorAction SilentlyContinue
-    if (-not $ChromeRunning) {
-      $ChromeExe = Find-ChromePath
-      if ($ChromeExe) {
-        Write-Log "Launching Google Chrome ($ChromeExe)..."
-        Start-Process -FilePath $ChromeExe | Out-Null
-      } else {
-        Write-Log "WARNING: chrome.exe not found in standard paths."
-      }
+    $ConfiguredBrowser = if ($Browser -ne "auto") { $Browser } else { Get-EnvValue "STARTUP_BROWSER" "auto" }
+    $Target = Resolve-TargetBrowser $ConfiguredBrowser
+    $Order = switch ($Target) {
+      "edge"   { @("edge") }
+      "chrome" { @("chrome") }
+      default  { @("chrome", "edge") }
+    }
+
+    $RunningSpec = $Order | Where-Object {
+      Get-Process -Name $BrowserDefinitions[$_].ProcessName -ErrorAction SilentlyContinue
+    } | Select-Object -First 1
+
+    if ($RunningSpec) {
+      Write-Log "$($BrowserDefinitions[$RunningSpec].DisplayName) is already running."
     } else {
-      Write-Log "Chrome is already running."
+      $Launched = $false
+      foreach ($key in $Order) {
+        $spec = $BrowserDefinitions[$key]
+        $exe = Find-BrowserPath $spec.Candidates
+        if ($exe) {
+          Write-Log "Launching $($spec.DisplayName) ($exe)..."
+          Start-Process -FilePath $exe | Out-Null
+          $Launched = $true
+          break
+        }
+      }
+      if (-not $Launched) {
+        Write-Log "WARNING: Target browser executable not found in standard paths ($($Order -join ', '))."
+      }
     }
   }
 
