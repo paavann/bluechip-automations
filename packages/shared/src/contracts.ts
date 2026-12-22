@@ -135,3 +135,94 @@ export interface BackfillAckRequest {
 export interface BackfillAckResponse {
   success: boolean;
 }
+
+export interface ProposalRuntimeConfig {
+  dailyLimit: number;
+  batchMax: number;
+  checkIntervalMinutes: number;
+  followupDelayHours: number;
+  followupBatchMax: number;
+  actionDelayMinMs: number;
+  actionDelayMaxMs: number;
+  dryRun: boolean;
+  followupMessage: string;
+  senderName: string;
+  senderPhone: string;
+  senderEmail: string;
+}
+
+export type ProposalLeadStatus =
+  | 'proposal_sent'
+  | 'followup_sent'
+  | 'skipped_has_resume'
+  | 'skipped_no_proposal'
+  | 'followup_failed';
+
+export interface ProposalLeadRecord {
+  id: string;
+  cardId: string;
+  clientName: string;
+  firstName: string;
+  threadId?: string;
+  status: ProposalLeadStatus;
+  submittedAt: string;
+  followupDueAt: string;
+  followupSentAt?: string;
+  error?: string;
+}
+
+export interface ProposalStateResponse {
+  config: ProposalRuntimeConfig;
+  processedCardIds: string[];
+  submittedNames: string[];
+  submittedTodayCount: number;
+  remainingTodayCount: number;
+}
+
+export interface ProposalSubmittedRequest {
+  cardId: string;
+  clientName: string;
+  threadId?: string;
+  submittedAt?: string;
+}
+
+export interface ProposalSubmittedResponse {
+  success: boolean;
+  duplicate?: boolean;
+  lead?: ProposalLeadRecord;
+  submittedTodayCount: number;
+  remainingTodayCount: number;
+  error?: string;
+}
+
+export interface PendingFollowupJob {
+  id: string;
+  cardId: string;
+  clientName: string;
+  firstName: string;
+  threadId?: string;
+  submittedAt: string;
+  followupDueAt: string;
+  followupMessage: string;
+}
+
+export interface PendingFollowupsResponse {
+  followups: PendingFollowupJob[];
+}
+
+export type FollowupAckStatus =
+  | 'sent'
+  | 'skipped_has_resume'
+  | 'skipped_no_proposal'
+  | 'failed';
+
+export interface FollowupAckRequest {
+  id: string;
+  status: FollowupAckStatus;
+  threadId?: string;
+  error?: string;
+}
+
+export interface FollowupAckResponse {
+  success: boolean;
+}

@@ -58,6 +58,100 @@ export function isValidCandidateName(name: string | null | undefined): boolean {
   return true;
 }
 
+const INVALID_MARKETPLACE_PHRASES = [
+  'my network',
+  'career development',
+  'career coaching',
+  'resume writing',
+  'interview preparation',
+  'linkedin profile',
+  'profile optimization',
+  'career services',
+  'job search',
+  'professional development',
+  'skill development',
+  'business consulting',
+  'project management',
+  'digital marketing',
+  'software development',
+  'data analysis',
+  'graphic design',
+  'content writing',
+  'web development',
+  'submit proposal',
+  'send proposal',
+  'no thanks',
+  'dialog content',
+  'see more',
+  'show more',
+  'view profile',
+  'service request',
+  'project details',
+  'delivery time',
+  'project description',
+  'requirements',
+  'small business',
+  'large business',
+  'enterprise',
+  'startup'
+];
+
+const PROPOSAL_NAME_WORD_PATTERNS: RegExp[] = [
+  /^[A-Z][a-zÀ-ÿ]+$/,
+  /^[A-Z]+$/,
+  /^[A-Z]\.?$/,
+  /^\.[A-Z]$/,
+  /^[A-Z][a-zÀ-ÿ]*[A-Z][a-zÀ-ÿ]*$/,
+  /^[a-zÀ-ÿ]+$/
+];
+
+function isValidProposalNameWord(word: string): boolean {
+  if (!word) return false;
+  if (PROPOSAL_NAME_WORD_PATTERNS.some((pattern) => pattern.test(word))) {
+    return true;
+  }
+  if (word.includes('-') || word.includes("'")) {
+    const parts = word.split(/[-']/).filter(Boolean);
+    return (
+      parts.length > 0 &&
+      parts.every((part) => PROPOSAL_NAME_WORD_PATTERNS.some((pattern) => pattern.test(part)))
+    );
+  }
+  return false;
+}
+
+/**
+ * Validates whether an extracted Service Marketplace modal name looks like a real person's name
+ * rather than LinkedIn UI labels, service category headings, or placeholder tokens.
+ */
+export function isValidProposalRecipientName(
+  name: string | null | undefined,
+  options?: { allowSingleWord?: boolean; senderName?: string | null }
+): boolean {
+  if (!isValidCandidateName(name)) return false;
+
+  const trimmed = (name ?? '').trim().replace(/\s+/g, ' ');
+  const lower = trimmed.toLowerCase();
+  if (INVALID_MARKETPLACE_PHRASES.some((phrase) => lower.includes(phrase))) {
+    return false;
+  }
+
+  const normalizedSender = (options?.senderName ?? '').trim().toLowerCase();
+  if (normalizedSender && lower === normalizedSender) {
+    return false;
+  }
+
+  const words = trimmed.split(' ').filter(Boolean);
+  const minWords = options?.allowSingleWord ? 1 : 2;
+  if (words.length < minWords || words.length > 4) return false;
+
+  if (words.some((word) => /^\d+$/.test(word))) return false;
+  if (/[!@#$%^&*()_+=,[\]{};:"\\|/<>?`~]/.test(trimmed)) return false;
+  if (!words.some((word) => word.length >= 2)) return false;
+
+  return words.every((word) => isValidProposalNameWord(word));
+}
+
 /**
  * Returns true if the filename or MIME type represents a supported resume (.pdf or .docx).
  */
