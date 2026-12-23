@@ -1,6 +1,14 @@
 import type { CreateDraftInput, EmailDraftConfig } from '../types.js';
+import {
+  cleanMarkdownForPlainEmail,
+  escapeHtml,
+  formatCritiqueAsHtml
+} from './critique-formatter.js';
 
-const DIVIDER = '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
+export { cleanMarkdownForPlainEmail };
+
+const DIVIDER =
+  '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━';
 
 export interface RenderedProposalEmail {
   subject: string;
@@ -15,7 +23,6 @@ export function renderProposalEmail(
 ): RenderedProposalEmail {
   const greetingName = input.candidateName.trim().split(/\s+/)[0] || input.candidateName.trim();
   const locationLabel = input.location?.trim() || 'International';
-  const cleanedCritique = cleanMarkdownForPlainEmail(input.critique);
 
   const subjectTags: string[] = [];
   if (!hasRecipient) subjectTags.push('[ADD EMAIL]');
@@ -27,22 +34,10 @@ export function renderProposalEmail(
   const prefix = subjectTags.length > 0 ? `${subjectTags.join(' ')} ` : '';
   const subject = `${prefix}Resume & LinkedIn Profile Enhancement Proposal for ${input.candidateName} - Deepa`;
 
-  const plainText = renderPlainBody(greetingName, locationLabel, input, cleanedCritique, config);
-  const html = renderHtmlBody(greetingName, locationLabel, input, cleanedCritique, config);
+  const plainText = renderPlainBody(greetingName, locationLabel, input, config);
+  const html = renderHtmlBody(greetingName, locationLabel, input, config);
 
   return { subject, plainText, html };
-}
-
-export function cleanMarkdownForPlainEmail(text: string): string {
-  return text
-    .replace(/^#{1,3}\s+(.+)$/gm, '$1')
-    .replace(/\*\*(.+?)\*\*/g, '$1')
-    .replace(/\*(.+?)\*/g, '$1')
-    .replace(/_(.+?)_/g, '$1')
-    .replace(/`(.+?)`/g, '$1')
-    .replace(/^[*-]\s+/gm, '• ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
 
 function resolveSignatureIdentity(senderName: string): { person: string; role: string } {
@@ -63,9 +58,9 @@ function renderPlainBody(
   greetingName: string,
   locationLabel: string,
   input: CreateDraftInput,
-  cleanedCritique: string,
   config: EmailDraftConfig
 ): string {
+  const cleanedCritique = cleanMarkdownForPlainEmail(input.critique);
   const paymentStep = input.isInternational
     ? `2. Complete an 80% advance payment: [VERIFY INTERNATIONAL PAYMENT DETAILS — ${locationLabel}]`
     : config.upiId
@@ -95,11 +90,7 @@ function renderPlainBody(
     '',
     "To proceed, I've reviewed your resume and noticed areas for improvement that can significantly enhance its impact:",
     DIVIDER,
-    'RESUME CRITIQUE',
-    DIVIDER,
-    '',
     cleanedCritique,
-    '',
     DIVIDER,
     '',
     'Next Steps',
@@ -115,7 +106,6 @@ function renderPlainBody(
     '',
     '-- ',
     'To your success,',
-    '',
     identity.person,
     identity.role,
     '___________________________________________',
@@ -129,99 +119,51 @@ function renderHtmlBody(
   greetingName: string,
   locationLabel: string,
   input: CreateDraftInput,
-  cleanedCritique: string,
   config: EmailDraftConfig
 ): string {
   const paymentStepHtml = input.isInternational
-    ? `2. Complete an 80% advance payment: <b>[VERIFY INTERNATIONAL PAYMENT DETAILS — ${escapeHtml(locationLabel)}]</b>`
+    ? `2. Complete an 80% advance payment: <strong>[VERIFY INTERNATIONAL PAYMENT DETAILS — ${escapeHtml(locationLabel)}]</strong>`
     : config.upiId
-      ? `2. Make a 80% advance payment to: UPI: ${escapeHtml(config.upiId)}`
+      ? `2. Make a 80% advance payment to: <strong>UPI: ${escapeHtml(config.upiId)}</strong>`
       : '2. Complete the 80% advance payment as per the proposal details';
 
   const internationalBanner = input.isInternational
-    ? `<p style="background:#fef3c7;border:1px solid #f59e0b;padding:8px 12px;border-radius:4px;"><b>[INTERNAL REVIEW BEFORE SENDING]</b> International Candidate (${escapeHtml(locationLabel)}, ${input.yearsExperience} yrs experience). Please verify custom pricing &amp; payment details before sending.</p>`
+    ? `<p style="background:#fef3c7;border:1px solid #f59e0b;padding:8px 12px;border-radius:4px;"><strong>[INTERNAL REVIEW BEFORE SENDING]</strong> International Candidate (${escapeHtml(locationLabel)}, ${input.yearsExperience} yrs experience). Please verify custom pricing &amp; payment details before sending.</p>`
     : '';
 
-  const critiqueHtml = formatCritiqueAsHtml(cleanedCritique);
+  const critiqueHtml = formatCritiqueAsHtml(input.critique);
   const identity = resolveSignatureIdentity(config.senderName);
   const contactLines = [
     config.senderEmail
-      ? `<div><b>📧 <a href="mailto:${escapeHtml(config.senderEmail)}">${escapeHtml(config.senderEmail)}</a></b></div>`
+      ? `<div>📧 <a href="mailto:${escapeHtml(config.senderEmail)}">${escapeHtml(config.senderEmail)}</a></div>`
       : '',
-    config.senderPhone ? `<div><b>📞 ${escapeHtml(config.senderPhone)}</b></div>` : '',
-    '<div><b>🌐 <a href="https://bluechipcircle.net/">https://bluechipcircle.net/</a></b></div>',
-    '<p><b><a href="https://www.linkedin.com/in/deeparajan369/">LinkedIn</a> | <a href="https://www.youtube.com/@Successalchemywithdeeps">YouTube</a> | <a href="https://www.instagram.com/successalchemywithdeeps/">Instagram</a></b></p>'
+    config.senderPhone ? `<div>📞 ${escapeHtml(config.senderPhone)}</div>` : '',
+    '<div>🌐 <a href="https://bluechipcircle.net/">https://bluechipcircle.net/</a></div>',
+    '<div style="margin-top:4px;"><a href="https://www.linkedin.com/in/deeparajan369/">LinkedIn</a> | <a href="https://www.youtube.com/@Successalchemywithdeeps">YouTube</a> | <a href="https://www.instagram.com/successalchemywithdeeps/">Instagram</a></div>'
   ]
     .filter(Boolean)
     .join('');
 
-  return `<div dir="ltr" style="font-family:arial,sans-serif;">
-<p><b>Dear ${escapeHtml(greetingName)},</b></p>
-<p><b>Greetings!!!</b></p>
-<p><b>PFA the proposal attached with the details needed to proceed further with the services.</b></p>
-<p><b>Pls share a confirmation on the services you opt-in for:</b><br>
-<b>- Resume Writing – ${escapeHtml(input.resumePriceDisplay)} – (${escapeHtml(input.resumePriceNote)})</b><br>
-<b>- LinkedIn Optimisation – ${escapeHtml(input.linkedinPriceDisplay)} – (${escapeHtml(input.linkedinPriceNote)})</b></p>
+  return `<div dir="ltr" style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#1f2937;">
+<p>Dear ${escapeHtml(greetingName)},</p>
+<p>Greetings!!!</p>
+<p>PFA the proposal attached with the details needed to proceed further with the services.</p>
+<p>Pls share a confirmation on the services you opt-in for:<br>
+- <strong>Resume Writing – ${escapeHtml(input.resumePriceDisplay)}</strong> – (${escapeHtml(input.resumePriceNote)})<br>
+- <strong>LinkedIn Optimisation – ${escapeHtml(input.linkedinPriceDisplay)}</strong> – (${escapeHtml(input.linkedinPriceNote)})</p>
 ${internationalBanner}
-<p><b>To proceed, I've reviewed your resume and noticed areas for improvement that can significantly enhance its impact:</b></p>
-<div>${DIVIDER}<br><b>RESUME CRITIQUE</b><br>${DIVIDER}</div>
+<p>To proceed, I've reviewed your resume and noticed areas for improvement that can significantly enhance its impact:</p>
+<div style="color:#6b7280;margin:8px 0;">${DIVIDER}</div>
 <div>${critiqueHtml}</div>
-<div>${DIVIDER}</div>
-<p><b>Next Steps</b></p>
-<p><b>To proceed, kindly:<br>
+<div style="color:#6b7280;margin:12px 0;">${DIVIDER}</div>
+<p style="font-weight:700;font-size:15px;color:#111827;margin:14px 0 6px;">Next Steps</p>
+<p>To proceed, kindly:<br>
 1. Confirm which services you would like to avail<br>
 ${paymentStepHtml}<br>
-3. Fill out and return the attached LinkedIn Glossary Sheet</b></p>
-<p><b>Excited to support your career journey and help you unlock high-level opportunities!</b></p>
-<p><b>Let's get started!</b></p>
+3. Fill out and return the attached LinkedIn Glossary Sheet</p>
+<p>Excited to support your career journey and help you unlock high-level opportunities!</p>
+<p>Let's get started!</p>
 <br><span class="gmail_signature_prefix">-- </span><br>
-<div><b>To your success,</b><br><b>${escapeHtml(identity.person)}<br>${escapeHtml(identity.role)}</b><br><b>___________________________________________</b><br><br>${contactLines}</div>
+<div>To your success,<br><strong>${escapeHtml(identity.person)}</strong><br>${escapeHtml(identity.role)}<br>___________________________________________<br><br>${contactLines}</div>
 </div>`;
-}
-
-function formatCritiqueAsHtml(critique: string): string {
-  const lines = critique.split(/\r?\n/);
-  const htmlChunks: string[] = [];
-  let inList = false;
-
-  const closeList = (): void => {
-    if (inList) {
-      htmlChunks.push('</ul>');
-      inList = false;
-    }
-  };
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) {
-      closeList();
-      continue;
-    }
-    if (/^\d+\.\s+/.test(line)) {
-      closeList();
-      htmlChunks.push(`<h3>${escapeHtml(line)}</h3>`);
-      continue;
-    }
-    if (/^[•*-]\s+/.test(line)) {
-      if (!inList) {
-        htmlChunks.push('<ul>');
-        inList = true;
-      }
-      htmlChunks.push(`<li>${escapeHtml(line.replace(/^[•*-]\s+/, ''))}</li>`);
-      continue;
-    }
-    closeList();
-    htmlChunks.push(`<p>${escapeHtml(line)}</p>`);
-  }
-
-  closeList();
-  return htmlChunks.join('');
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
