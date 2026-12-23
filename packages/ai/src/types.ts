@@ -21,4 +21,5 @@ export interface AiCritiqueResult {
   modelUsed: string;
   providerUsed: string;
   isFallback: boolean;
+  error?: string;
 }

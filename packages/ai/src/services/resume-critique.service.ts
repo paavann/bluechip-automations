@@ -3,11 +3,14 @@ import { generateText } from 'ai';
 import { RESUME_CRITIQUE_SYSTEM_PROMPT } from '../prompts/resume-prompts.js';
 import { createLanguageModel, hasUsableAiCredentials } from '../providers/model-factory.js';
 import type { AiCritiqueResult, AiProviderConfig } from '../types.js';
+import { buildStructuredFallbackCritique } from './resume-critique-fallback.js';
 
 export interface ResumeCritiqueContext {
   profile: ExtractedCandidateProfile;
   fileName?: string;
 }
+
+const RETRY_BACKOFF_MS = 1200;
 
 export async function generateResumeCritiqueWithAi(
   config: AiProviderConfig | null,
@@ -18,129 +21,77 @@ export async function generateResumeCritiqueWithAi(
 
   if (!hasUsableAiCredentials(config)) {
     return {
-      critique: generateTemplateCritique(resumeText, profile),
+      critique: buildStructuredFallbackCritique(resumeText, profile),
       modelUsed: 'template-fallback',
       providerUsed: 'local',
-      isFallback: true
+      isFallback: true,
+      error: 'AI credentials not configured'
     };
   }
 
-  try {
-    const model = createLanguageModel(config);
-    const metaLines = [
-      `Candidate Name: ${profile.name}`,
-      `Experience: ${profile.yearsExperience} year(s)`,
-      `Location: ${profile.location ?? 'Not specified'}`,
-      `International Profile: ${profile.isInternational ? 'Yes (tailor to international/regional standards)' : 'No'}`,
-      `Core Aim: ${profile.coreAim ?? 'Inferred from resume'}`,
-      ...(fileName ? [`Resume File: ${fileName}`] : [])
-    ].join('\n');
+  const metaLines = [
+    `Candidate Name: ${profile.name}`,
+    `Experience: ${profile.yearsExperience} year(s)`,
+    `Location: ${profile.location ?? 'Not specified'}`,
+    `International Profile: ${profile.isInternational ? 'Yes (tailor to international/regional standards)' : 'No'}`,
+    `Core Aim: ${profile.coreAim ?? 'Inferred from resume'}`,
+    ...(fileName ? [`Resume File: ${fileName}`] : [])
+  ].join('\n');
 
-    const result = await generateText({
-      model,
-      system: RESUME_CRITIQUE_SYSTEM_PROMPT,
-      prompt: `Review this resume and write the structured numbered critique.\n\nCANDIDATE CONTEXT:\n${metaLines}\n\nRESUME:\n${resumeText.slice(0, 15_000)}`,
-      temperature: 0.55,
-      maxOutputTokens: 3200
-    });
+  const prompt = `Review this resume and write the complete structured assessment.\n\nCANDIDATE CONTEXT:\n${metaLines}\n\nRESUME:\n${resumeText.slice(0, 15_000)}`;
+  const model = createLanguageModel(config);
 
-    const text = result.text.trim();
-    if (!text) {
-      throw new Error('Empty AI critique returned');
+  let lastError = 'Unknown AI critique error';
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const result = await generateText({
+        model,
+        system: RESUME_CRITIQUE_SYSTEM_PROMPT,
+        prompt,
+        temperature: 0.45,
+        maxOutputTokens: 4000
+      });
+
+      const cleaned = sanitizeCritiqueOutput(result.text);
+      if (cleaned.length < 150) {
+        throw new Error(`AI returned unexpectedly short critique (${cleaned.length} chars)`);
+      }
+
+      return {
+        critique: cleaned,
+        modelUsed: config.model,
+        providerUsed: config.provider,
+        isFallback: false
+      };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      if (attempt === 1) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_BACKOFF_MS));
+      }
     }
-
-    return {
-      critique: text,
-      modelUsed: config.model,
-      providerUsed: config.provider,
-      isFallback: false
-    };
-  } catch {
-    return {
-      critique: generateTemplateCritique(resumeText, profile),
-      modelUsed: 'template-fallback',
-      providerUsed: 'local',
-      isFallback: true
-    };
   }
+
+  return {
+    critique: buildStructuredFallbackCritique(resumeText, profile),
+    modelUsed: 'template-fallback',
+    providerUsed: 'local',
+    isFallback: true,
+    error: lastError
+  };
 }
 
 export function generateTemplateCritique(
   resumeText: string,
   profile: ExtractedCandidateProfile
 ): string {
-  const lower = resumeText.toLowerCase();
-  const hasMetrics = /\$[\d,]+|₹[\d,]+|\d+\s*(%|percent|percentage)/i.test(lower);
-  const hasLeadership =
-    /(?:managed|led|headed|directed|supervised|mentored|coordinated).{0,50}(?:team|people|staff|members|resources)/i.test(
-      lower
-    );
-  const hasVaguePhrases = /(?:assisted|supported|helped|participated|involved|gained|learned)/i.test(
-    lower
-  );
-  const hasPersonalClutter = /(?:father'?s name|marital status|date of birth|declaration|hobbies)/i.test(
-    lower
-  );
+  return buildStructuredFallbackCritique(resumeText, profile);
+}
 
-  const sections: string[] = [];
-
-  sections.push(
-    [
-      `${sections.length + 1}. Establish one clear professional identity`,
-      profile.coreAim
-        ? `The resume should lead with a sharper headline and summary aligned directly to ${profile.coreAim}, rather than letting recruiters piece together the target direction.`
-        : 'The opening profile should establish one clear target role, core specialization, and key competencies within the first few seconds of scanning.'
-    ].join('\n')
-  );
-
-  if (!hasMetrics) {
-    sections.push(
-      [
-        `${sections.length + 1}. Quantify measurable outcomes and impact`,
-        'The current descriptions list responsibilities without verified business results.',
-        'Add verified figures for:',
-        '- Process improvements, cost savings, or revenue impact',
-        '- Volume, scale, SLA adherence, or turnaround-time gains',
-        '- Team, project, or stakeholder scope'
-      ].join('\n')
-    );
+function sanitizeCritiqueOutput(raw: string): string {
+  const withoutThinking = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const targetIdx = withoutThinking.search(/^Target Positioning:/im);
+  if (targetIdx > 0) {
+    return withoutThinking.slice(targetIdx).trim();
   }
-
-  if (hasVaguePhrases) {
-    sections.push(
-      [
-        `${sections.length + 1}. Replace passive responsibility wording with ownership`,
-        'Phrases such as "assisted", "supported", or "involved in" dilute accountability. Lead bullets with strong action verbs showing what you owned and delivered.'
-      ].join('\n')
-    );
-  }
-
-  if (!hasLeadership && profile.yearsExperience >= 3) {
-    sections.push(
-      [
-        `${sections.length + 1}. Highlight leadership scope and cross-functional coordination`,
-        `With ${profile.yearsExperience}+ years of experience, clarify team supervision, mentoring, client/stakeholder management, and decision ownership.`
-      ].join('\n')
-    );
-  }
-
-  if (profile.isInternational) {
-    sections.push(
-      [
-        `${sections.length + 1}. Align formatting and keywords to international ATS standards`,
-        `Since the profile targets opportunities in ${profile.location ?? 'an international market'}, ensure concise achievement storytelling, globally understood metrics, and region-appropriate resume conventions.`
-      ].join('\n')
-    );
-  }
-
-  if (hasPersonalClutter) {
-    sections.push(
-      [
-        `${sections.length + 1}. Remove unnecessary personal information and declaration`,
-        'Modern ATS resumes should retain only name, phone, professional email, city, and LinkedIn profile URL — remove date of birth, father’s name, marital status, hobbies, and declarations.'
-      ].join('\n')
-    );
-  }
-
-  return sections.join('\n\n');
+  return withoutThinking;
 }

@@ -79,13 +79,27 @@ export class ResumePipelineService {
       yearsExperience: fallbackContact.yearsExperience
     });
 
-    const [critiqueResult, personalizedMessage] = await Promise.all([
-      generateResumeCritiqueWithAi(this.deps.aiConfig, parsed.text, {
-        profile,
-        fileName: request.fileName
-      }),
-      generatePersonalizedLinkedInMessageWithAi(this.deps.aiConfig, parsed.text, profile)
-    ]);
+    // Run AI critique and LinkedIn message sequentially so rate-limited providers avoid 429 bursts.
+    const critiqueResult = await generateResumeCritiqueWithAi(this.deps.aiConfig, parsed.text, {
+      profile,
+      fileName: request.fileName
+    });
+
+    if (critiqueResult.isFallback) {
+      logger.warn(
+        {
+          candidateName: profile.name,
+          reason: critiqueResult.error ?? 'Unknown fallback reason'
+        },
+        'Used structured template fallback for resume critique'
+      );
+    }
+
+    const personalizedMessage = await generatePersonalizedLinkedInMessageWithAi(
+      this.deps.aiConfig,
+      parsed.text,
+      profile
+    );
 
     const pricing = calculatePricing(profile.yearsExperience, {
       isInternational: profile.isInternational,
