@@ -37,9 +37,9 @@ export async function generatePersonalizedLinkedInMessageWithAi(
     const result = await generateText({
       model,
       system: LINKEDIN_INTRO_SYSTEM_PROMPT,
-      prompt: `Write ONLY the 2 short personalized opening paragraphs for this candidate.\n\nCANDIDATE PROFILE:\n${candidateSummary}\n\nRESUME EXCERPT:\n${resumeText.slice(0, 6000)}`,
-      temperature: 0.6,
-      maxOutputTokens: 280
+      prompt: `Write ONLY one crisp personalized sentence (12-25 words) for this candidate.\n\nCANDIDATE PROFILE:\n${candidateSummary}\n\nRESUME EXCERPT:\n${resumeText.slice(0, 6000)}`,
+      temperature: 0.5,
+      maxOutputTokens: 120
     });
 
     const sanitizedIntro = sanitizeAiIntro(result.text);
@@ -61,7 +61,8 @@ export async function generatePersonalizedLinkedInMessageWithAi(
 }
 
 function sanitizeAiIntro(raw: string): string {
-  const lines = raw
+  const withoutThinking = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const lines = withoutThinking
     .replace(/\r\n/g, '\n')
     .trim()
     .split('\n')
@@ -70,18 +71,12 @@ function sanitizeAiIntro(raw: string): string {
   // Strip accidental greeting or sign-off if a model ignores negative instructions.
   const filtered = lines.filter(
     (line, idx) =>
-      !(idx === 0 && /^hi\b/i.test(line)) &&
-      !/^(best\s+)?regards,?$/i.test(line) &&
+      line.length > 0 &&
+      !(idx === 0 && /^(hi|hello|dear)\b/i.test(line)) &&
+      !/^(best(\s+regards)?|regards|warm\s+regards),?$/i.test(line) &&
       !/^deepa rajan$/i.test(line) &&
       !/bluechipcircle\.net|chat\.whatsapp\.com/i.test(line)
   );
 
-  const joined = filtered.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  const paragraphs = joined
-    .split(/\n{2,}/)
-    .map((p) => p.replace(/\n+/g, ' ').trim())
-    .filter(Boolean)
-    .slice(0, 2);
-
-  return paragraphs.join('\n\n');
+  return filtered.join(' ').replace(/\s+/g, ' ').trim();
 }
