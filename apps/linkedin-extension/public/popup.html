@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
   <title>LinkedIn Monitor - Bluechip Intake</title>
   <link rel="stylesheet" href="popup.css">
 </head>
@@ -37,84 +38,102 @@
 
     <section id="queueAlert" class="banner banner-warn hidden" role="status">
       <span id="queueMessage" class="banner-text"></span>
-      <button id="retryQueueBtn" class="btn-inline btn-inline-dark" type="button">Retry</button>
+      <button id="retryQueueBtn" class="btn-inline btn-inline-amber" type="button">Retry</button>
     </section>
 
-    <section class="stats-grid" aria-label="Activity summary">
-      <article class="stat-card">
-        <span class="stat-label">Resumes Today</span>
+    <section class="split-card" aria-label="Resumes summary">
+      <article class="split-pane">
+        <span class="stat-label">RESUMES TODAY</span>
         <strong id="resumesTodayCount" class="stat-value">0</strong>
         <span class="stat-sub">Processed today</span>
       </article>
 
-      <article class="stat-card">
-        <span class="stat-label">Overall Resumes</span>
+      <article class="split-pane">
+        <span class="stat-label">OVERALL RESUMES</span>
         <strong id="processedCount" class="stat-value">0</strong>
         <span class="stat-sub">All-time total</span>
       </article>
+    </section>
 
-      <article class="stat-card">
-        <span class="stat-label">Proposals Today</span>
+    <section class="split-card" aria-label="Proposals summary">
+      <article class="split-pane">
+        <span class="stat-label">PROPOSALS TODAY</span>
         <strong id="proposalsToday" class="stat-value">0</strong>
         <span id="proposalModeLabel" class="stat-sub">Sent today</span>
       </article>
+
+      <article class="split-pane">
+        <span class="stat-label">OVERALL PROPOSALS</span>
+        <strong id="proposalsTotalCount" class="stat-value">0</strong>
+        <span class="stat-sub">All-time sent</span>
+      </article>
     </section>
 
-    <section class="activity-card" aria-label="Latest scan activity">
-      <div class="activity-top">
-        <span class="section-label">Last Activity</span>
+    <section class="activity-card" aria-label="Last activity and threads">
+      <div class="activity-header">
+        <span class="section-label">LAST ACTIVITY</span>
         <time id="lastScanAt" class="time-chip">Never</time>
       </div>
-      <p id="lastResult" class="activity-result">Idle</p>
-    </section>
-
-    <section class="panel" aria-labelledby="automationHeading">
-      <div id="automationHeading" class="panel-title">Automation</div>
-
-      <label class="toggle-row">
-        <span class="toggle-copy">
-          <span class="toggle-title">Auto-watch pinned tab</span>
-        </span>
-        <input id="enabledToggle" class="switch-input" type="checkbox" role="switch" switch>
-      </label>
-
-      <label class="toggle-row">
-        <span class="toggle-copy">
-          <span class="toggle-title">Unread threads only</span>
-          <span class="toggle-hint">Safer account behavior</span>
-        </span>
-        <input id="unreadOnlyToggle" class="switch-input" type="checkbox" role="switch" switch>
-      </label>
-
-      <label class="toggle-row">
-        <span class="toggle-copy">
-          <span class="toggle-title">Notify on LinkedIn</span>
-          <span class="toggle-hint">Ping candidate after email is sent</span>
-        </span>
-        <input id="notifyToggle" class="switch-input" type="checkbox" role="switch" switch>
-      </label>
-
-      <label class="toggle-row">
-        <span class="toggle-copy">
-          <span class="toggle-title">Auto-send Service Proposals</span>
-        </span>
-        <input id="autoProposalsToggle" class="switch-input" type="checkbox" role="switch" switch>
-      </label>
-
-      <label class="toggle-row">
-        <span class="toggle-copy">
-          <span class="toggle-title">Auto-follow-up for Resumes</span>
-        </span>
-        <input id="autoFollowupToggle" class="switch-input" type="checkbox" role="switch" switch>
-      </label>
+      <div class="activity-body">
+        <div class="activity-primary-row">
+          <span id="lastResultDot" class="activity-dot activity-dot-muted" aria-hidden="true"></span>
+          <p id="lastResultPrimary" class="activity-result">Idle</p>
+        </div>
+        <div id="lastBreakdownRow" class="activity-chips hidden"></div>
+      </div>
     </section>
 
     <details class="panel settings-accordion">
       <summary class="accordion-summary">
-        <span class="accordion-label">Connection &amp; Timing</span>
+        <span class="accordion-label">AUTOMATION</span>
+        <span id="automationSummary" class="accordion-meta">5/5 active</span>
+      </summary>
+      <div class="accordion-body accordion-toggles">
+        <label class="toggle-row">
+          <span class="toggle-copy">
+            <span class="toggle-title">Auto-watch pinned tab</span>
+          </span>
+          <input id="enabledToggle" class="switch-input" type="checkbox" role="switch" switch>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-copy">
+            <span class="toggle-title">Unread threads only</span>
+            <span class="toggle-hint">Safer account behavior</span>
+          </span>
+          <input id="unreadOnlyToggle" class="switch-input" type="checkbox" role="switch" switch>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-copy">
+            <span class="toggle-title">Notify on LinkedIn</span>
+            <span class="toggle-hint">Ping candidate after email is sent</span>
+          </span>
+          <input id="notifyToggle" class="switch-input" type="checkbox" role="switch" switch>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-copy">
+            <span class="toggle-title">Auto-send Service Proposals</span>
+          </span>
+          <input id="autoProposalsToggle" class="switch-input" type="checkbox" role="switch" switch>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-copy">
+            <span class="toggle-title">Auto-follow-up for Resumes</span>
+          </span>
+          <input id="autoFollowupToggle" class="switch-input" type="checkbox" role="switch" switch>
+        </label>
+      </div>
+    </details>
+
+    <details class="panel settings-accordion">
+      <summary class="accordion-summary">
+        <span class="accordion-label">CONNECTION &amp; TIMING</span>
         <span id="connectionSummary" class="accordion-meta">10m • localhost:3000</span>
       </summary>
-      <div class="accordion-body">
+      <div class="accordion-body accordion-fields">
         <label class="field">
           <span>Poll interval (minutes)</span>
           <input id="pollIntervalInput" type="number" min="2" max="60">

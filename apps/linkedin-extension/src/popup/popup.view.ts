@@ -50,13 +50,14 @@ export function renderPopup(data: PopupStateResponse): void {
   getElement<HTMLElement>('resumesTodayCount').textContent = String(state.resumesTodayCount);
   getElement<HTMLElement>('processedCount').textContent = String(state.processedCount);
   getElement<HTMLElement>('proposalsToday').textContent = String(state.proposalsSubmittedToday);
+  getElement<HTMLElement>('proposalsTotalCount').textContent = String(state.proposalsTotalCount);
 
   const proposalModeEl = getElement<HTMLElement>('proposalModeLabel');
   proposalModeEl.textContent = state.proposalDryRun ? 'Dry run active' : 'Sent today';
   proposalModeEl.classList.toggle('stat-sub-dry', state.proposalDryRun);
 
   getElement<HTMLElement>('lastScanAt').textContent = formatTimestamp(state.lastScanAt);
-  getElement<HTMLElement>('lastResult').textContent = state.lastResult;
+  renderActivity(state.lastResult);
 
   getElement<HTMLInputElement>('enabledToggle').checked = settings.enabled;
   getElement<HTMLInputElement>('autoProposalsToggle').checked = settings.autoSubmitProposals;
@@ -65,10 +66,73 @@ export function renderPopup(data: PopupStateResponse): void {
   getElement<HTMLInputElement>('notifyToggle').checked = settings.autoNotifyOnEmailSent;
   getElement<HTMLInputElement>('pollIntervalInput').value = String(settings.pollIntervalMinutes);
   getElement<HTMLInputElement>('serverUrlInput').value = settings.serverUrl;
+
+  const activeToggles = [
+    settings.enabled,
+    settings.unreadOnly,
+    settings.autoNotifyOnEmailSent,
+    settings.autoSubmitProposals,
+    settings.autoFollowupProposals
+  ].filter(Boolean).length;
+  getElement<HTMLElement>('automationSummary').textContent = `${activeToggles}/5 active`;
+
   getElement<HTMLElement>('connectionSummary').textContent =
     `${settings.pollIntervalMinutes}m • ${formatCompactHost(settings.serverUrl)}`;
 
   getElement<HTMLButtonElement>('runProposalsBtn').disabled = !backendHealthy;
+}
+
+function renderActivity(rawResult: string): void {
+  const dot = getElement<HTMLElement>('lastResultDot');
+  const primary = getElement<HTMLElement>('lastResultPrimary');
+  const chipsContainer = getElement<HTMLElement>('lastBreakdownRow');
+
+  const parts = rawResult
+    .split(' • ')
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  const headline = parts[0] ?? 'Idle';
+  const extras = parts.slice(1);
+  primary.textContent = headline;
+
+  const lower = rawResult.toLowerCase();
+  if (lower.includes('failed') || lower.includes('offline') || lower.includes('paused')) {
+    dot.className = 'activity-dot activity-dot-err';
+  } else if (
+    lower.includes('captured') ||
+    lower.includes('sent') ||
+    lower.includes('processed') ||
+    lower.includes('notified') ||
+    lower.includes('flushed')
+  ) {
+    dot.className = 'activity-dot activity-dot-ok';
+  } else if (lower.includes('checked') || lower.includes('dry-run')) {
+    dot.className = 'activity-dot activity-dot-info';
+  } else {
+    dot.className = 'activity-dot activity-dot-muted';
+  }
+
+  chipsContainer.replaceChildren();
+  if (extras.length === 0) {
+    chipsContainer.classList.add('hidden');
+    return;
+  }
+
+  for (const item of extras) {
+    const chip = document.createElement('span');
+    chip.textContent = item;
+    const itemLower = item.toLowerCase();
+    if (itemLower.includes('failed')) {
+      chip.className = 'activity-chip activity-chip-err';
+    } else if (itemLower.includes('notified') || itemLower.includes('followed up')) {
+      chip.className = 'activity-chip activity-chip-ok';
+    } else {
+      chip.className = 'activity-chip';
+    }
+    chipsContainer.appendChild(chip);
+  }
+  chipsContainer.classList.remove('hidden');
 }
 
 function formatCompactHost(url: string): string {
