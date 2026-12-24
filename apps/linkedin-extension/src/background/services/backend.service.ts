@@ -1,5 +1,6 @@
 import {
   API_ROUTES,
+  PROPOSAL_DEFAULTS,
   type BackfillAckRequest,
   type BackfillDateRangeJob,
   type FollowupAckRequest,
@@ -262,6 +263,11 @@ export async function fetchProposalState(serverUrl: string): Promise<ProposalSta
   } catch {
     return null;
   }
+}
+
+export async function fetchSenderName(serverUrl: string): Promise<string> {
+  const proposalState = await fetchProposalState(serverUrl);
+  return proposalState?.config.senderName?.trim() || PROPOSAL_DEFAULTS.SENDER_NAME;
 }
 
 export async function recordSubmittedProposal(

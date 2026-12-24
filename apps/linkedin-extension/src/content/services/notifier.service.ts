@@ -1,5 +1,6 @@
 import {
   LINKEDIN_URLS,
+  PROPOSAL_DEFAULTS,
   buildLinkedInFollowupMessage,
   type LinkedInNotificationJob,
   type NotificationAckRequest
@@ -7,10 +8,12 @@ import {
 import { randomDelayMs, sleep } from '../../shared/timing.js';
 import type { NotificationDispatchSummary } from '../../shared/types.js';
 import { sendMessageInActiveThread } from '../dom/message.sender.js';
+import { inspectActiveThreadMessages } from '../dom/thread-messages.reader.js';
 import { findConversationThread, openConversationThread } from '../dom/thread.reader.js';
 
 export async function dispatchLinkedInNotifications(
-  jobs: LinkedInNotificationJob[]
+  jobs: LinkedInNotificationJob[],
+  senderName: string = PROPOSAL_DEFAULTS.SENDER_NAME
 ): Promise<NotificationDispatchSummary> {
   if (LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(window.location.href)) {
     return {
@@ -33,6 +36,15 @@ export async function dispatchLinkedInNotifications(
     }
 
     await openConversationThread(threadEl);
+
+    const inspection = inspectActiveThreadMessages(senderName);
+    if (inspection.hasEmailNotificationAlreadySent) {
+      console.info(
+        `[ResumeWatcher] ${job.candidateName}: email notification already exists in LinkedIn thread; skipping duplicate DM`
+      );
+      results.push({ id: job.id, status: 'sent' });
+      continue;
+    }
 
     const message =
       job.personalizedMessage?.trim() ||

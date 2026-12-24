@@ -1,4 +1,3 @@
-import { PROPOSAL_DEFAULTS } from '@bluechip-automations/shared';
 import { getRuntimeState, getSettings, updateRuntimeState } from '../../shared/storage.js';
 import type {
   ExtensionMessage,
@@ -8,7 +7,8 @@ import type {
 import {
   acknowledgeFollowup,
   fetchPendingFollowups,
-  fetchProposalState
+  fetchProposalState,
+  fetchSenderName
 } from './backend.service.js';
 import {
   closeTabSafely,
@@ -142,8 +142,7 @@ export async function dispatchDueProposalFollowups(tabId: number): Promise<numbe
   const followups = await fetchPendingFollowups(settings.serverUrl);
   if (followups.length === 0) return 0;
 
-  const proposalState = await fetchProposalState(settings.serverUrl);
-  const senderName = proposalState?.config.senderName ?? PROPOSAL_DEFAULTS.SENDER_NAME;
+  const senderName = await fetchSenderName(settings.serverUrl);
 
   const dispatchResult = await sendMessageToTabWithInjectFallback<FollowupDispatchSummary>(tabId, {
     type: 'SEND_PROPOSAL_FOLLOWUPS',

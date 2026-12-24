@@ -80,6 +80,7 @@ export interface FollowupDispatchSummary {
 export interface BackfillDateRangeSpec {
   startDate: string;
   endDate: string;
+  skipNotify?: boolean;
 }
 
 export interface ProposalBatchSummary {
@@ -104,13 +105,14 @@ export type ExtensionMessage =
   | { type: 'CHECK_ALREADY_PROCESSED'; dedupKeys: string[] }
   | { type: 'ARM_DOWNLOAD_CAPTURE'; capture: Omit<PendingDownloadCapture, 'armedAt' | 'tabId'> }
   | { type: 'CANCEL_DOWNLOAD_CAPTURE' }
-  | { type: 'SUBMIT_RESUME'; candidate: CapturedResumeCandidate }
+  | { type: 'SUBMIT_RESUME'; candidate: CapturedResumeCandidate; skipNotify?: boolean }
   | { type: 'RECORD_SUBMITTED_PROPOSAL'; proposal: ProposalSubmittedRequest }
   | { type: 'REPORT_AUTH_WALL'; reason: string }
   | {
       type: 'SCAN_MESSAGES';
       unreadOnly: boolean;
       processedKeys: string[];
+      senderName?: string;
       dateRange?: BackfillDateRangeSpec;
     }
   | {
@@ -119,7 +121,7 @@ export type ExtensionMessage =
       remainingTodayCount: number;
       config: ProposalRuntimeConfig;
     }
-  | { type: 'SEND_LINKEDIN_NOTIFICATIONS'; jobs: LinkedInNotificationJob[] }
+  | { type: 'SEND_LINKEDIN_NOTIFICATIONS'; jobs: LinkedInNotificationJob[]; senderName?: string }
   | { type: 'SEND_PROPOSAL_FOLLOWUPS'; followups: PendingFollowupJob[]; senderName: string }
   | { type: 'FETCH_BLOB_URL'; url: string }
   | { type: 'WAIT_CAPTURED_DOWNLOAD'; timeoutMs?: number };

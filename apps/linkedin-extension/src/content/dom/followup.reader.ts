@@ -4,7 +4,11 @@ import {
 } from '@bluechip-automations/shared';
 import { sleep } from '../../shared/timing.js';
 import { findAttachmentsInActiveThread } from './attachment.reader.js';
-import { LINKEDIN_SELECTORS } from './selectors.js';
+import {
+  getActiveThreadMessageNodes,
+  isSelfSentMessageNode,
+  looksLikeResumeAttachmentText
+} from './thread-messages.reader.js';
 
 export interface ThreadFollowupInspection {
   hasResume: boolean;
@@ -12,19 +16,13 @@ export interface ThreadFollowupInspection {
   followupAlreadySent: boolean;
 }
 
-const MESSAGE_EVENT_SELECTORS =
-  '.msg-s-event-listitem, .msg-s-message-list__event, [data-event-urn], .msg-s-message-group';
-
 export function inspectActiveThreadForFollowup(
   configuredFollowup: string,
   senderName: string
 ): ThreadFollowupInspection {
   const attachments = findAttachmentsInActiveThread();
-  const scopeRoot: ParentNode =
-    document.querySelector(LINKEDIN_SELECTORS.activeThreadPane) ?? document;
-
   const normalizedSender = senderName.trim().toLowerCase();
-  const eventNodes = Array.from(scopeRoot.querySelectorAll<HTMLElement>(MESSAGE_EVENT_SELECTORS));
+  const eventNodes = getActiveThreadMessageNodes();
 
   let hasIncomingResumeText = false;
   let hasProposal = false;
@@ -35,9 +33,7 @@ export function inspectActiveThreadForFollowup(
     if (text.length < 5) continue;
 
     const isSentBySelf =
-      text.includes('You:') ||
-      text.includes('Via Services Page') ||
-      (normalizedSender.length >= 2 && text.toLowerCase().includes(normalizedSender)) ||
+      isSelfSentMessageNode(node, normalizedSender) ||
       node.classList.contains('msg-s-event-listitem--message');
 
     if (isSentBySelf) {
@@ -57,7 +53,7 @@ export function inspectActiveThreadForFollowup(
 
 /**
  * If the Messaging inbox currently has the "Unread" pill active, toggle it off temporarily
- * so Step 8 can find read "Via Services Page" threads, and return a cleanup callback to restore it.
+ * so scans/backfills can inspect read threads, and return a cleanup callback to restore it.
  */
 export async function temporarilyClearUnreadFilter(): Promise<(() => Promise<void>) | null> {
   const filterButtons = Array.from(
@@ -84,19 +80,4 @@ export async function temporarilyClearUnreadFilter(): Promise<(() => Promise<voi
       await sleep(700);
     }
   };
-}
-
-function looksLikeResumeAttachmentText(text: string): boolean {
-  const lower = text.toLowerCase();
-  const hasFileExt = /\.(pdf|doc|docx)\b/i.test(lower);
-  const hasFileSize = /\d+\s*(kb|mb|bytes)/i.test(lower);
-  const hasDownloadHint = /download/i.test(lower);
-  const hasResumeWord = /\b(resume|cv|curriculum)\b/i.test(lower);
-  const hasAttachHint = /attach|send|file|document/i.test(lower);
-
-  return (
-    (hasFileExt && hasFileSize) ||
-    (hasResumeWord && (hasFileExt || hasDownloadHint)) ||
-    (hasAttachHint && hasFileExt)
-  );
 }

@@ -24,7 +24,8 @@ if (!globalScope[WATCHER_INIT_KEY]) {
             const summary = await scanMessagingInbox(
               message.unreadOnly,
               message.processedKeys,
-              message.dateRange
+              message.dateRange,
+              message.senderName
             );
             sendResponse(summary);
           } finally {
@@ -36,7 +37,7 @@ if (!globalScope[WATCHER_INIT_KEY]) {
         case 'SEND_LINKEDIN_NOTIFICATIONS': {
           isScanning = true;
           try {
-            const summary = await dispatchLinkedInNotifications(message.jobs);
+            const summary = await dispatchLinkedInNotifications(message.jobs, message.senderName);
             sendResponse(summary);
           } finally {
             isScanning = false;

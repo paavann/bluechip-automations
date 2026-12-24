@@ -1,6 +1,10 @@
 import { getSettings, updateRuntimeState } from '../../shared/storage.js';
 import type { ExtensionMessage, NotificationDispatchSummary } from '../../shared/types.js';
-import { acknowledgeNotification, fetchPendingNotifications } from './backend.service.js';
+import {
+  acknowledgeNotification,
+  fetchPendingNotifications,
+  fetchSenderName
+} from './backend.service.js';
 import { pauseForAuthWall, sendMessageToTabWithInjectFallback } from './tab.service.js';
 
 export async function dispatchPendingNotifications(tabId: number): Promise<number> {
@@ -10,9 +14,11 @@ export async function dispatchPendingNotifications(tabId: number): Promise<numbe
   const jobs = await fetchPendingNotifications(settings.serverUrl);
   if (jobs.length === 0) return 0;
 
+  const senderName = await fetchSenderName(settings.serverUrl);
   const message: ExtensionMessage = {
     type: 'SEND_LINKEDIN_NOTIFICATIONS',
-    jobs
+    jobs,
+    senderName
   };
 
   const dispatchResult = await sendMessageToTabWithInjectFallback<NotificationDispatchSummary>(

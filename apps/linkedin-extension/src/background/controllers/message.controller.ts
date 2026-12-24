@@ -83,7 +83,8 @@ export async function handleRuntimeMessage(
     case 'SUBMIT_RESUME': {
       const req: ResumeProcessRequest = {
         ...message.candidate,
-        source: 'linkedin-extension'
+        source: 'linkedin-extension',
+        ...(message.skipNotify ? { skipNotify: true } : {})
       };
       return await submitResumeToBackend(req);
     }

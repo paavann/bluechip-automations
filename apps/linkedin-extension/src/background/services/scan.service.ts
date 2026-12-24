@@ -13,6 +13,7 @@ import {
   fetchPendingBackfillJob,
   fetchPendingFollowups,
   fetchPendingNotifications,
+  fetchSenderName,
   flushPendingQueue,
   reloadIfBackendUpdatedExtension
 } from './backend.service.js';
@@ -63,11 +64,15 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
       return backfillSummary;
     }
 
-    const latestState = await getRuntimeState();
+    const [latestState, senderName] = await Promise.all([
+      getRuntimeState(),
+      fetchSenderName(settings.serverUrl)
+    ]);
     const message: ExtensionMessage = {
       type: 'SCAN_MESSAGES',
       unreadOnly: settings.unreadOnly,
-      processedKeys: latestState.processedKeys
+      processedKeys: latestState.processedKeys,
+      senderName
     };
 
     const summary = await sendMessageToTabWithInjectFallback<ScanSummary>(tab.id, message);
@@ -180,14 +185,19 @@ async function executeBackfillJob(
   await setScanLocked(true, BACKFILL_LOCK_TTL_MS);
   await acknowledgeBackfillJob(serverUrl, { id: job.id, status: 'running' });
 
-  const latestState = await getRuntimeState();
+  const [latestState, senderName] = await Promise.all([
+    getRuntimeState(),
+    fetchSenderName(serverUrl)
+  ]);
   const message: ExtensionMessage = {
     type: 'SCAN_MESSAGES',
     unreadOnly: job.unreadOnly,
     processedKeys: latestState.processedKeys,
+    senderName,
     dateRange: {
       startDate: job.startDate,
-      endDate: job.endDate
+      endDate: job.endDate,
+      ...(job.skipNotify ? { skipNotify: true } : {})
     }
   };
 
