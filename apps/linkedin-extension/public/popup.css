@@ -32,7 +32,27 @@
   --muted-fg: #cbd5e1;
   --muted-dot: #64748b;
   --shadow-card: 0 6px 18px rgba(2, 6, 23, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  scrollbar-color: #334155 #0b1120;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #090e1a;
+}
+
+@supports not (scrollbar-color: auto) {
+  :root {
+    scrollbar-width: auto;
+  }
+
+  html::-webkit-scrollbar {
+    inline-size: 8px;
+  }
+
+  html::-webkit-scrollbar-thumb {
+    background: #334155;
+    border-radius: 999px;
+  }
+
+  html::-webkit-scrollbar-track {
+    background: #090e1a;
+  }
 }
 
 *,
@@ -41,15 +61,26 @@
   box-sizing: border-box;
 }
 
-body {
+html {
   inline-size: 376px;
+  max-inline-size: 376px;
+  max-block-size: 580px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* Reserve scrollbar width even when collapsed so expanding accordions never shifts layout horizontally. */
+  scrollbar-gutter: stable;
+  background: radial-gradient(circle at top right, rgba(37, 99, 235, 0.14), transparent 55%), var(--bg);
+}
+
+body {
+  inline-size: 100%;
   margin: 0;
-  padding: 14px;
+  padding: 13px;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 13px;
   line-height: 1.35;
   color: var(--text);
-  background: radial-gradient(circle at top right, rgba(37, 99, 235, 0.12), transparent 55%), var(--bg);
+  background: transparent;
 }
 
 .container {
@@ -69,16 +100,21 @@ body {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  inline-size: 36px;
-  block-size: 36px;
+  inline-size: 40px;
+  block-size: 40px;
+  padding: 4px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #2563eb 0%, #0a66c2 100%);
-  color: #ffffff;
-  box-shadow: 0 4px 12px var(--brand-glow), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: #ffffff;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.45);
+  overflow: clip;
 }
 
-.brand-mark svg {
+.brand-mark img {
   display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
 }
 
 .title-block {
@@ -86,15 +122,29 @@ body {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+}
+
+.title-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 h1 {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   color: var(--text);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  color: #60a5fa;
 }
 
 .status-pills {

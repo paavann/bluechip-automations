@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "LinkedIn Monitor - Bluechip Intake",
-  "version": "0.3.3",
+  "name": "Bluechip Intake - LinkedIn Monitor",
+  "version": "0.3.4",
   "description": "Monitors a pinned LinkedIn Messaging tab for incoming resume attachments and forwards them to the local processing server.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "tabs",
     "alarms",
@@ -34,6 +40,12 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "LinkedIn Monitor - Bluechip Intake"
+    "default_title": "Bluechip Intake - LinkedIn Monitor",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   }
 }

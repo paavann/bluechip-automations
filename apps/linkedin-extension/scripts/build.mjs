@@ -14,10 +14,21 @@ const isWatch = process.argv.includes('--watch');
 
 function copyStaticFiles(targetDir) {
   fs.mkdirSync(targetDir, { recursive: true });
-  for (const file of ['manifest.json', 'popup.html', 'popup.css']) {
+  for (const file of ['manifest.json', 'popup.html', 'popup.css', 'logo.png']) {
     const src = path.join(publicDir, file);
     const dest = path.join(targetDir, file);
     fs.copyFileSync(src, dest);
+  }
+
+  const iconsSrc = path.join(publicDir, 'icons');
+  if (fs.existsSync(iconsSrc)) {
+    const iconsDest = path.join(targetDir, 'icons');
+    fs.mkdirSync(iconsDest, { recursive: true });
+    for (const entry of fs.readdirSync(iconsSrc)) {
+      if (entry.endsWith('.png')) {
+        fs.copyFileSync(path.join(iconsSrc, entry), path.join(iconsDest, entry));
+      }
+    }
   }
 }
 
