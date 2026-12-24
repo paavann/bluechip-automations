@@ -25,6 +25,8 @@ export interface ExtensionRuntimeState {
   lastProposalScanAt: string | null;
   lastResult: string;
   processedCount: number;
+  resumesTodayCount: number;
+  resumesTodayDate: string | null;
   proposalsSubmittedToday: number;
   proposalDailyLimit: number;
   proposalDryRun: boolean;

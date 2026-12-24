@@ -16,6 +16,7 @@ import {
 import {
   checkBackendHealth,
   fetchProposalState,
+  fetchResumeStats,
   flushPendingQueue,
   recordSubmittedProposal,
   submitResumeToBackend
@@ -140,18 +141,27 @@ export async function handleRuntimeMessage(
     case 'GET_POPUP_STATE': {
       await ensurePollAlarmExists();
       const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
-      const [backendHealthy, proposalState] = await Promise.all([
+      const [backendHealthy, proposalState, resumeStats] = await Promise.all([
         checkBackendHealth(settings.serverUrl),
-        fetchProposalState(settings.serverUrl)
+        fetchProposalState(settings.serverUrl),
+        fetchResumeStats(settings.serverUrl)
       ]);
-      const syncedState = proposalState
-        ? {
-            ...state,
-            proposalsSubmittedToday: proposalState.submittedTodayCount,
-            proposalDailyLimit: proposalState.config.dailyLimit,
-            proposalDryRun: proposalState.config.dryRun
-          }
-        : state;
+      const syncedState = {
+        ...state,
+        ...(proposalState
+          ? {
+              proposalsSubmittedToday: proposalState.submittedTodayCount,
+              proposalDailyLimit: proposalState.config.dailyLimit,
+              proposalDryRun: proposalState.config.dryRun
+            }
+          : {}),
+        ...(resumeStats
+          ? {
+              resumesTodayCount: resumeStats.processedTodayCount,
+              processedCount: resumeStats.totalProcessedCount
+            }
+          : {})
+      };
       const response: PopupStateResponse = {
         settings,
         state: syncedState,

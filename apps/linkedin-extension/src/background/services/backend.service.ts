@@ -14,9 +14,11 @@ import {
   type ProposalSubmittedRequest,
   type ProposalSubmittedResponse,
   type ResumeProcessRequest,
-  type ResumeProcessResponse
+  type ResumeProcessResponse,
+  type ResumeStatsResponse
 } from '@bluechip-automations/shared';
 import {
+  applyProcessedResumeCount,
   getLastReloadAttempt,
   getRuntimeState,
   getSettings,
@@ -42,6 +44,23 @@ export async function fetchBackendHealth(serverUrl: string): Promise<HealthRespo
 export async function checkBackendHealth(serverUrl: string): Promise<boolean> {
   const health = await fetchBackendHealth(serverUrl);
   return Boolean(health);
+}
+
+export async function fetchResumeStats(serverUrl: string): Promise<ResumeStatsResponse | null> {
+  try {
+    const res = await fetch(`${serverUrl}${API_ROUTES.RESUMES_STATS}`);
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as ResumeStatsResponse | null;
+    if (
+      typeof data?.processedTodayCount !== 'number' ||
+      typeof data?.totalProcessedCount !== 'number'
+    ) {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 export async function reloadIfBackendUpdatedExtension(serverUrl: string): Promise<boolean> {
@@ -80,11 +99,11 @@ export async function submitResumeToBackend(
       response.status === 'duplicate' ||
       response.status === 'unreadable'
     ) {
+      const processedIncrement = response.status === 'processed' ? 1 : 0;
       await updateRuntimeState((state) => ({
         ...state,
+        ...applyProcessedResumeCount(state, processedIncrement),
         processedKeys: Array.from(new Set([...state.processedKeys, payload.dedupKey])),
-        processedCount:
-          response.status === 'processed' ? state.processedCount + 1 : state.processedCount,
         lastResult: `${payload.candidateName}: ${response.status}`
       }));
     }
@@ -133,9 +152,9 @@ export async function flushPendingQueue(): Promise<{ sent: number; remaining: nu
 
   await updateRuntimeState((state) => ({
     ...state,
+    ...applyProcessedResumeCount(state, sent),
     pendingQueue: remaining,
     processedKeys: Array.from(new Set([...state.processedKeys, ...newlyProcessedKeys])),
-    processedCount: state.processedCount + sent,
     lastResult: sent > 0 ? `Flushed ${sent} queued resume(s)` : state.lastResult
   }));
 

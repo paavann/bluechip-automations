@@ -3,7 +3,8 @@ import {
   DEFAULT_SERVER_URL,
   MAX_POLL_INTERVAL_MINUTES,
   MIN_POLL_INTERVAL_MINUTES,
-  PROPOSAL_DEFAULTS
+  PROPOSAL_DEFAULTS,
+  formatIsoDateOnly
 } from '@bluechip-automations/shared';
 import type {
   CapturedDownloadResult,
@@ -32,6 +33,8 @@ export const DEFAULT_RUNTIME_STATE: ExtensionRuntimeState = {
   lastProposalScanAt: null,
   lastResult: 'Idle',
   processedCount: 0,
+  resumesTodayCount: 0,
+  resumesTodayDate: null,
   proposalsSubmittedToday: 0,
   proposalDailyLimit: PROPOSAL_DEFAULTS.DAILY_LIMIT,
   proposalDryRun: PROPOSAL_DEFAULTS.DRY_RUN,
@@ -85,6 +88,8 @@ export async function updateSettings(
 export async function getRuntimeState(): Promise<ExtensionRuntimeState> {
   const stored = await chrome.storage.local.get({ runtimeState: DEFAULT_RUNTIME_STATE });
   const raw = (stored.runtimeState ?? {}) as Partial<ExtensionRuntimeState>;
+  const todayKey = formatIsoDateOnly(new Date());
+  const isSameDay = raw.resumesTodayDate === todayKey;
 
   return {
     pausedReason: raw.pausedReason ?? null,
@@ -92,11 +97,27 @@ export async function getRuntimeState(): Promise<ExtensionRuntimeState> {
     lastProposalScanAt: raw.lastProposalScanAt ?? null,
     lastResult: raw.lastResult ?? 'Idle',
     processedCount: raw.processedCount ?? 0,
+    resumesTodayCount: isSameDay ? (raw.resumesTodayCount ?? 0) : 0,
+    resumesTodayDate: todayKey,
     proposalsSubmittedToday: raw.proposalsSubmittedToday ?? 0,
     proposalDailyLimit: raw.proposalDailyLimit ?? PROPOSAL_DEFAULTS.DAILY_LIMIT,
     proposalDryRun: raw.proposalDryRun ?? PROPOSAL_DEFAULTS.DRY_RUN,
     processedKeys: Array.isArray(raw.processedKeys) ? raw.processedKeys : [],
     pendingQueue: Array.isArray(raw.pendingQueue) ? raw.pendingQueue : []
+  };
+}
+
+export function applyProcessedResumeCount(
+  state: ExtensionRuntimeState,
+  incrementBy: number,
+  now = new Date()
+): Pick<ExtensionRuntimeState, 'processedCount' | 'resumesTodayCount' | 'resumesTodayDate'> {
+  const todayKey = formatIsoDateOnly(now);
+  const currentToday = state.resumesTodayDate === todayKey ? state.resumesTodayCount : 0;
+  return {
+    processedCount: state.processedCount + incrementBy,
+    resumesTodayCount: currentToday + incrementBy,
+    resumesTodayDate: todayKey
   };
 }
 
