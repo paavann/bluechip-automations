@@ -14,12 +14,12 @@ import {
   scheduleNextPollAlarm
 } from '../services/alarm.service.js';
 import {
-  checkBackendHealth,
   fetchProposalState,
   fetchResumeStats,
   flushPendingQueue,
   recordSubmittedProposal,
-  submitResumeToBackend
+  submitResumeToBackend,
+  syncBackendLifecycle
 } from '../services/backend.service.js';
 import { waitForCapturedDownload } from '../services/download.service.js';
 import { runProposalsManually, runScan } from '../services/scan.service.js';
@@ -141,9 +141,10 @@ export async function handleRuntimeMessage(
 
     case 'GET_POPUP_STATE': {
       await ensurePollAlarmExists();
-      const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
-      const [backendHealthy, proposalState, resumeStats] = await Promise.all([
-        checkBackendHealth(settings.serverUrl),
+      const settings = await getSettings();
+      const lifecycle = await syncBackendLifecycle(settings.serverUrl);
+      const [state, proposalState, resumeStats] = await Promise.all([
+        getRuntimeState(),
         fetchProposalState(settings.serverUrl),
         fetchResumeStats(settings.serverUrl)
       ]);
@@ -167,7 +168,7 @@ export async function handleRuntimeMessage(
       const response: PopupStateResponse = {
         settings,
         state: syncedState,
-        backendHealthy
+        backendHealthy: lifecycle.healthy
       };
       return response;
     }

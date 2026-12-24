@@ -33,6 +33,7 @@ export interface ExtensionRuntimeState {
   proposalDryRun: boolean;
   processedKeys: string[];
   pendingQueue: ResumeProcessRequest[];
+  lastAppliedResumeResetAt: string | null;
 }
 
 export interface PendingDownloadCapture {

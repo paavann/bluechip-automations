@@ -40,7 +40,8 @@ export const DEFAULT_RUNTIME_STATE: ExtensionRuntimeState = {
   proposalDailyLimit: PROPOSAL_DEFAULTS.DAILY_LIMIT,
   proposalDryRun: PROPOSAL_DEFAULTS.DRY_RUN,
   processedKeys: [],
-  pendingQueue: []
+  pendingQueue: [],
+  lastAppliedResumeResetAt: null
 };
 
 export async function getSettings(): Promise<ExtensionSettings> {
@@ -105,7 +106,28 @@ export async function getRuntimeState(): Promise<ExtensionRuntimeState> {
     proposalDailyLimit: raw.proposalDailyLimit ?? PROPOSAL_DEFAULTS.DAILY_LIMIT,
     proposalDryRun: raw.proposalDryRun ?? PROPOSAL_DEFAULTS.DRY_RUN,
     processedKeys: Array.isArray(raw.processedKeys) ? raw.processedKeys : [],
-    pendingQueue: Array.isArray(raw.pendingQueue) ? raw.pendingQueue : []
+    pendingQueue: Array.isArray(raw.pendingQueue) ? raw.pendingQueue : [],
+    lastAppliedResumeResetAt:
+      typeof raw.lastAppliedResumeResetAt === 'string' ? raw.lastAppliedResumeResetAt : null
+  };
+}
+
+export function clearResumeCacheForReset(
+  state: ExtensionRuntimeState,
+  resetAt: string,
+  now = new Date()
+): ExtensionRuntimeState {
+  return {
+    ...state,
+    pausedReason: null,
+    lastScanAt: null,
+    lastResult: 'Reset for clean test',
+    processedCount: 0,
+    resumesTodayCount: 0,
+    resumesTodayDate: formatIsoDateOnly(now),
+    processedKeys: [],
+    pendingQueue: [],
+    lastAppliedResumeResetAt: resetAt
   };
 }
 

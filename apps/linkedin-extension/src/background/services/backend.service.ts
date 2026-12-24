@@ -19,10 +19,13 @@ import {
 } from '@bluechip-automations/shared';
 import {
   applyProcessedResumeCount,
+  clearResumeCacheForReset,
   getLastReloadAttempt,
   getRuntimeState,
   getSettings,
+  setCapturedDownload,
   setLastReloadAttempt,
+  setPendingCapture,
   setScanLocked,
   updateRuntimeState
 } from '../../shared/storage.js';
@@ -64,12 +67,43 @@ export async function fetchResumeStats(serverUrl: string): Promise<ResumeStatsRe
 }
 
 export async function reloadIfBackendUpdatedExtension(serverUrl: string): Promise<boolean> {
+  const lifecycle = await syncBackendLifecycle(serverUrl);
+  return lifecycle.reloaded;
+}
+
+/**
+ * Checks backend health once per cycle to handle both extension auto-reloads and `pnpm reset:test` cache invalidation.
+ */
+export async function syncBackendLifecycle(
+  serverUrl: string
+): Promise<{ healthy: boolean; reloaded: boolean; resetApplied: boolean }> {
   const health = await fetchBackendHealth(serverUrl);
-  const serverVersion = health?.extensionVersion;
-  if (!serverVersion) return false;
+  if (!health) {
+    return { healthy: false, reloaded: false, resetApplied: false };
+  }
+
+  let resetApplied = false;
+  const serverResetAt = health.resumeResetAt ?? null;
+  if (serverResetAt) {
+    const state = await getRuntimeState();
+    if (state.lastAppliedResumeResetAt !== serverResetAt) {
+      await updateRuntimeState((curr) => clearResumeCacheForReset(curr, serverResetAt));
+      await setPendingCapture(null);
+      await setCapturedDownload(null);
+      await refreshBadge();
+      resetApplied = true;
+    }
+  }
+
+  const serverVersion = health.extensionVersion;
+  if (!serverVersion) {
+    return { healthy: true, reloaded: false, resetApplied };
+  }
 
   const localVersion = chrome.runtime.getManifest().version;
-  if (serverVersion === localVersion) return false;
+  if (serverVersion === localVersion) {
+    return { healthy: true, reloaded: false, resetApplied };
+  }
 
   const lastAttempt = await getLastReloadAttempt();
   if (
@@ -77,13 +111,13 @@ export async function reloadIfBackendUpdatedExtension(serverUrl: string): Promis
     lastAttempt.version === serverVersion &&
     Date.now() - lastAttempt.attemptedAt < RELOAD_COOLDOWN_MS
   ) {
-    return false;
+    return { healthy: true, reloaded: false, resetApplied };
   }
 
   await setLastReloadAttempt({ version: serverVersion, attemptedAt: Date.now() });
   await setScanLocked(false);
   chrome.runtime.reload();
-  return true;
+  return { healthy: true, reloaded: true, resetApplied };
 }
 
 export async function submitResumeToBackend(
