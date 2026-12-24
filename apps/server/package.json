@@ -9,6 +9,7 @@
     "start": "node dist/index.js",
     "setup:google": "tsx src/scripts/setup-google-oauth.ts",
     "backfill": "tsx src/scripts/backfill-date-range.ts",
+    "reset:test": "tsx src/scripts/reset-test-state.ts",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit"
   },

@@ -16,6 +16,16 @@ export interface WorkflowStateSnapshot {
   jobs: LinkedInNotificationJob[];
   backfillJobs: BackfillDateRangeJob[];
   proposalLeads: ProposalLeadRecord[];
+  resumeResetAt?: string | null;
+}
+
+export interface ResetResumeStateResult {
+  clearedDedupKeys: number;
+  clearedResumes: number;
+  clearedJobs: number;
+  clearedBackfillJobs: number;
+  clearedProposalLeads: number;
+  resetAt: string;
 }
 
 export type BackfillJobPatch = Partial<
@@ -64,6 +74,8 @@ export interface StateRepository {
     status: ProposalLeadStatus,
     patch?: ProposalLeadPatch
   ): Promise<boolean>;
+  getResumeResetAt(): Promise<string | null>;
+  resetResumeState(options?: { includeProposals?: boolean }): Promise<ResetResumeStateResult>;
 }
 
 const MAX_BACKFILL_HISTORY = 25;
@@ -225,6 +237,39 @@ export class JsonStateRepository implements StateRepository {
     return true;
   }
 
+  async getResumeResetAt(): Promise<string | null> {
+    const state = this.readSnapshot();
+    return state.resumeResetAt ?? null;
+  }
+
+  async resetResumeState(
+    options: { includeProposals?: boolean } = {}
+  ): Promise<ResetResumeStateResult> {
+    const state = this.readSnapshot();
+    const resetAt = new Date().toISOString();
+
+    const result: ResetResumeStateResult = {
+      clearedDedupKeys: state.processedDedupKeys.length,
+      clearedResumes: state.processedResumes.length,
+      clearedJobs: state.jobs.length,
+      clearedBackfillJobs: state.backfillJobs.length,
+      clearedProposalLeads: options.includeProposals ? state.proposalLeads.length : 0,
+      resetAt
+    };
+
+    const nextSnapshot: WorkflowStateSnapshot = {
+      processedDedupKeys: [],
+      processedResumes: [],
+      jobs: [],
+      backfillJobs: [],
+      proposalLeads: options.includeProposals ? [] : state.proposalLeads,
+      resumeResetAt: resetAt
+    };
+
+    this.writeSnapshot(nextSnapshot);
+    return result;
+  }
+
   private readSnapshot(): WorkflowStateSnapshot {
     if (!fs.existsSync(this.filePath)) {
       return {
@@ -232,7 +277,8 @@ export class JsonStateRepository implements StateRepository {
         processedResumes: [],
         jobs: [],
         backfillJobs: [],
-        proposalLeads: []
+        proposalLeads: [],
+        resumeResetAt: null
       };
     }
 
@@ -248,7 +294,8 @@ export class JsonStateRepository implements StateRepository {
           : [],
         jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
         backfillJobs: Array.isArray(parsed.backfillJobs) ? parsed.backfillJobs : [],
-        proposalLeads: Array.isArray(parsed.proposalLeads) ? parsed.proposalLeads : []
+        proposalLeads: Array.isArray(parsed.proposalLeads) ? parsed.proposalLeads : [],
+        resumeResetAt: typeof parsed.resumeResetAt === 'string' ? parsed.resumeResetAt : null
       };
     } catch {
       return {
@@ -256,7 +303,8 @@ export class JsonStateRepository implements StateRepository {
         processedResumes: [],
         jobs: [],
         backfillJobs: [],
-        proposalLeads: []
+        proposalLeads: [],
+        resumeResetAt: null
       };
     }
   }

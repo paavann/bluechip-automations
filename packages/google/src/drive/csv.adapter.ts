@@ -79,10 +79,60 @@ export class DriveCsvAdapter {
     }
   }
 
-  private async findOrCreateFolder(
+  /**
+   * Deletes only the configured CSV file inside the configured Drive folder, leaving folders and other files untouched.
+   */
+  async deleteCsvFile(): Promise<{
+    success: boolean;
+    deletedFileIds: string[];
+    error?: string;
+  }> {
+    const auth = createGoogleOAuthClient(this.oauthConfig);
+    if (!auth) {
+      return {
+        success: false,
+        deletedFileIds: [],
+        error: 'Google OAuth token not configured or missing'
+      };
+    }
+
+    const drive = google.drive({ version: 'v3', auth });
+
+    try {
+      const folderId = await this.findFolderId(drive, this.csvConfig.folderName);
+      if (!folderId) {
+        return { success: true, deletedFileIds: [] };
+      }
+
+      const escaped = escapeDriveQueryValue(this.csvConfig.fileName);
+      const listRes = await drive.files.list({
+        q: `name='${escaped}' and '${folderId}' in parents and trashed=false`,
+        fields: 'files(id, name)',
+        spaces: 'drive',
+        pageSize: 20
+      });
+
+      const deletedFileIds: string[] = [];
+      for (const file of listRes.data.files ?? []) {
+        if (!file.id) continue;
+        await drive.files.delete({ fileId: file.id });
+        deletedFileIds.push(file.id);
+      }
+
+      return { success: true, deletedFileIds };
+    } catch (err) {
+      return {
+        success: false,
+        deletedFileIds: [],
+        error: err instanceof Error ? err.message : 'Google Drive CSV deletion failed'
+      };
+    }
+  }
+
+  private async findFolderId(
     drive: ReturnType<typeof google.drive>,
     folderName: string
-  ): Promise<string> {
+  ): Promise<string | null> {
     const escaped = escapeDriveQueryValue(folderName);
     const listRes = await drive.files.list({
       q: `name='${escaped}' and mimeType='application/vnd.google-apps.folder' and trashed=false`,
@@ -91,7 +141,14 @@ export class DriveCsvAdapter {
       pageSize: 5
     });
 
-    const existingId = listRes.data.files?.[0]?.id;
+    return listRes.data.files?.[0]?.id ?? null;
+  }
+
+  private async findOrCreateFolder(
+    drive: ReturnType<typeof google.drive>,
+    folderName: string
+  ): Promise<string> {
+    const existingId = await this.findFolderId(drive, folderName);
     if (existingId) return existingId;
 
     const created = await drive.files.create({

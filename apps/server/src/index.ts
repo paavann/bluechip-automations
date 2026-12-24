@@ -36,7 +36,7 @@ function bootstrap(): void {
 
   const sentWatcher = new SentWatcherService(sentWatcherAdapter, stateRepository, logger);
   const proposalService = new ProposalService(config.proposals, stateRepository, logger);
-  const healthHandler = createHealthHandler(config.extensionVersion);
+  const healthHandler = createHealthHandler(config.extensionVersion, stateRepository);
   const resumeController = new ResumeController(resumePipeline);
   const notificationController = new NotificationController(stateRepository, sentWatcher);
   const backfillController = new BackfillController(stateRepository, logger);

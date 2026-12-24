@@ -52,6 +52,7 @@ export interface HealthResponse {
   service: string;
   timestamp: string;
   extensionVersion?: string;
+  resumeResetAt?: string | null;
 }
 
 export interface CapturedResumeCandidate {

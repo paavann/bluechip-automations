@@ -60,6 +60,62 @@ export class GmailDraftAdapter {
       };
     }
   }
+
+  /**
+   * Deletes only the explicitly listed Gmail draft IDs (never touches other drafts or sent emails).
+   */
+  async deleteDraftsByIds(draftIds: string[]): Promise<{
+    oauthConfigured: boolean;
+    deletedIds: string[];
+    missingIds: string[];
+    failed: Array<{ id: string; error: string }>;
+  }> {
+    const uniqueIds = Array.from(
+      new Set(draftIds.map((id) => id.trim()).filter((id) => id.length > 0))
+    );
+    if (uniqueIds.length === 0) {
+      return { oauthConfigured: true, deletedIds: [], missingIds: [], failed: [] };
+    }
+
+    const auth = createGoogleOAuthClient(this.oauthConfig);
+    if (!auth) {
+      return {
+        oauthConfigured: false,
+        deletedIds: [],
+        missingIds: [],
+        failed: uniqueIds.map((id) => ({ id, error: 'Google OAuth token not configured or missing' }))
+      };
+    }
+
+    const gmail = google.gmail({ version: 'v1', auth });
+    const deletedIds: string[] = [];
+    const missingIds: string[] = [];
+    const failed: Array<{ id: string; error: string }> = [];
+
+    for (const id of uniqueIds) {
+      try {
+        await gmail.users.drafts.delete({ userId: 'me', id });
+        deletedIds.push(id);
+      } catch (err) {
+        if (isGoogleNotFoundError(err)) {
+          missingIds.push(id);
+        } else {
+          failed.push({
+            id,
+            error: err instanceof Error ? err.message : 'Failed to delete Gmail draft'
+          });
+        }
+      }
+    }
+
+    return { oauthConfigured: true, deletedIds, missingIds, failed };
+  }
+}
+
+function isGoogleNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const maybe = err as { code?: unknown; status?: unknown; response?: { status?: unknown } };
+  return maybe.code === 404 || maybe.status === 404 || maybe.response?.status === 404;
 }
 
 function buildMimeMessage(params: {
