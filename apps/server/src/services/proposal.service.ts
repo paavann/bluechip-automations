@@ -46,6 +46,7 @@ export class ProposalService {
       processedCardIds: leads.map((lead) => lead.cardId),
       submittedNames: Array.from(new Set(leads.map((lead) => lead.clientName))),
       submittedTodayCount,
+      totalSubmittedCount: leads.length,
       remainingTodayCount
     };
   }
@@ -85,6 +86,7 @@ export class ProposalService {
         duplicate: true,
         lead: existing,
         submittedTodayCount,
+        totalSubmittedCount: leads.length,
         remainingTodayCount: Math.max(0, this.config.dailyLimit - submittedTodayCount)
       };
     }
@@ -129,6 +131,7 @@ export class ProposalService {
       success: true,
       lead,
       submittedTodayCount,
+      totalSubmittedCount: updatedLeads.length,
       remainingTodayCount
     };
   }

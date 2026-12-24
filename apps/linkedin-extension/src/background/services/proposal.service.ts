@@ -42,6 +42,7 @@ export async function runStep7Proposals(
   await updateRuntimeState((curr) => ({
     ...curr,
     proposalsSubmittedToday: proposalState.submittedTodayCount,
+    proposalsTotalCount: proposalState.totalSubmittedCount,
     proposalDailyLimit: proposalState.config.dailyLimit,
     proposalDryRun: proposalState.config.dryRun
   }));
@@ -96,6 +97,7 @@ export async function runStep7Proposals(
       lastProposalScanAt: new Date().toISOString(),
       lastScanAt: new Date().toISOString(),
       proposalsSubmittedToday: updatedState?.submittedTodayCount ?? curr.proposalsSubmittedToday,
+      proposalsTotalCount: updatedState?.totalSubmittedCount ?? curr.proposalsTotalCount,
       proposalDailyLimit: updatedState?.config.dailyLimit ?? curr.proposalDailyLimit,
       proposalDryRun: updatedState?.config.dryRun ?? curr.proposalDryRun,
       lastResult: formatProposalResult(summary, proposalState.config.dryRun)

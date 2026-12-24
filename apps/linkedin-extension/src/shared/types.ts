@@ -28,6 +28,7 @@ export interface ExtensionRuntimeState {
   resumesTodayCount: number;
   resumesTodayDate: string | null;
   proposalsSubmittedToday: number;
+  proposalsTotalCount: number;
   proposalDailyLimit: number;
   proposalDryRun: boolean;
   processedKeys: string[];

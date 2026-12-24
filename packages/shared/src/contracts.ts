@@ -187,6 +187,7 @@ export interface ProposalStateResponse {
   processedCardIds: string[];
   submittedNames: string[];
   submittedTodayCount: number;
+  totalSubmittedCount: number;
   remainingTodayCount: number;
 }
 
@@ -202,6 +203,7 @@ export interface ProposalSubmittedResponse {
   duplicate?: boolean;
   lead?: ProposalLeadRecord;
   submittedTodayCount: number;
+  totalSubmittedCount?: number;
   remainingTodayCount: number;
   error?: string;
 }

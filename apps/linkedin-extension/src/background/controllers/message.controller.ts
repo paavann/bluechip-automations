@@ -94,7 +94,8 @@ export async function handleRuntimeMessage(
       if (result.success) {
         await updateRuntimeState((curr) => ({
           ...curr,
-          proposalsSubmittedToday: result.submittedTodayCount
+          proposalsSubmittedToday: result.submittedTodayCount,
+          proposalsTotalCount: result.totalSubmittedCount ?? curr.proposalsTotalCount
         }));
       }
       return result;
@@ -151,6 +152,7 @@ export async function handleRuntimeMessage(
         ...(proposalState
           ? {
               proposalsSubmittedToday: proposalState.submittedTodayCount,
+              proposalsTotalCount: proposalState.totalSubmittedCount,
               proposalDailyLimit: proposalState.config.dailyLimit,
               proposalDryRun: proposalState.config.dryRun
             }
