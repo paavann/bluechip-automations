@@ -82,7 +82,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await refreshView();
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Scan Now';
+        btn.textContent = 'Scan Inbox Now';
       }
     })();
   });

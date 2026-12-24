@@ -9,38 +9,51 @@ export function getElement<T extends HTMLElement>(id: string): T {
 export function renderPopup(data: PopupStateResponse): void {
   const { settings, state, backendHealthy } = data;
 
-  const badge = getElement<HTMLSpanElement>('statusBadge');
+  const statusBadge = getElement<HTMLElement>('statusBadge');
+  const statusText = getElement<HTMLElement>('statusText');
+  const backendBadge = getElement<HTMLElement>('backendBadge');
+  const backendStatus = getElement<HTMLElement>('backendStatus');
   const alertBox = getElement<HTMLElement>('alertBox');
-  const resumeBtn = getElement<HTMLButtonElement>('resumeBtn');
+  const alertMessage = getElement<HTMLElement>('alertMessage');
+  const queueAlert = getElement<HTMLElement>('queueAlert');
+  const queueMessage = getElement<HTMLElement>('queueMessage');
   const retryQueueBtn = getElement<HTMLButtonElement>('retryQueueBtn');
 
   if (state.pausedReason) {
-    badge.textContent = 'Paused';
-    badge.className = 'badge badge-err';
-    alertBox.textContent = state.pausedReason;
+    statusText.textContent = 'Paused';
+    statusBadge.className = 'pill pill-err';
+    alertMessage.textContent = state.pausedReason;
     alertBox.classList.remove('hidden');
-    resumeBtn.classList.remove('hidden');
   } else if (!settings.enabled) {
-    badge.textContent = 'Disabled';
-    badge.className = 'badge badge-muted';
+    statusText.textContent = 'Disabled';
+    statusBadge.className = 'pill pill-muted';
     alertBox.classList.add('hidden');
-    resumeBtn.classList.add('hidden');
   } else {
-    badge.textContent = 'Watching';
-    badge.className = 'badge badge-ok';
+    statusText.textContent = 'Watching';
+    statusBadge.className = 'pill pill-ok';
     alertBox.classList.add('hidden');
-    resumeBtn.classList.add('hidden');
   }
 
-  getElement<HTMLElement>('processedCount').textContent = String(state.processedCount);
-  const dryTag = state.proposalDryRun ? ' (Dry)' : '';
-  getElement<HTMLElement>('proposalsToday').textContent =
-    `${state.proposalsSubmittedToday}/${state.proposalDailyLimit}${dryTag}`;
-  getElement<HTMLElement>('queuedCount').textContent = String(state.pendingQueue.length);
+  backendStatus.textContent = backendHealthy ? 'API Online' : 'API Offline';
+  backendBadge.className = backendHealthy ? 'pill pill-ok' : 'pill pill-err';
 
-  const backendEl = getElement<HTMLElement>('backendStatus');
-  backendEl.textContent = backendHealthy ? 'Online' : 'Offline';
-  backendEl.style.color = backendHealthy ? '#166534' : '#991b1b';
+  const queueCount = state.pendingQueue.length;
+  if (queueCount > 0) {
+    queueMessage.textContent = `${queueCount} resume(s) queued offline`;
+    queueAlert.classList.remove('hidden');
+    retryQueueBtn.disabled = !backendHealthy;
+  } else {
+    queueAlert.classList.add('hidden');
+    retryQueueBtn.disabled = true;
+  }
+
+  getElement<HTMLElement>('resumesTodayCount').textContent = String(state.resumesTodayCount);
+  getElement<HTMLElement>('processedCount').textContent = String(state.processedCount);
+  getElement<HTMLElement>('proposalsToday').textContent = String(state.proposalsSubmittedToday);
+
+  const proposalModeEl = getElement<HTMLElement>('proposalModeLabel');
+  proposalModeEl.textContent = state.proposalDryRun ? 'Dry run active' : 'Sent today';
+  proposalModeEl.classList.toggle('stat-sub-dry', state.proposalDryRun);
 
   getElement<HTMLElement>('lastScanAt').textContent = formatTimestamp(state.lastScanAt);
   getElement<HTMLElement>('lastResult').textContent = state.lastResult;
@@ -52,9 +65,14 @@ export function renderPopup(data: PopupStateResponse): void {
   getElement<HTMLInputElement>('notifyToggle').checked = settings.autoNotifyOnEmailSent;
   getElement<HTMLInputElement>('pollIntervalInput').value = String(settings.pollIntervalMinutes);
   getElement<HTMLInputElement>('serverUrlInput').value = settings.serverUrl;
+  getElement<HTMLElement>('connectionSummary').textContent =
+    `${settings.pollIntervalMinutes}m • ${formatCompactHost(settings.serverUrl)}`;
 
   getElement<HTMLButtonElement>('runProposalsBtn').disabled = !backendHealthy;
-  retryQueueBtn.disabled = state.pendingQueue.length === 0;
+}
+
+function formatCompactHost(url: string): string {
+  return url.replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'localhost:3000';
 }
 
 function formatTimestamp(iso: string | null): string {
