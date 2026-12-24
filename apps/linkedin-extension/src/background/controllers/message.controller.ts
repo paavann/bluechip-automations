@@ -1,9 +1,11 @@
 import type { ResumeProcessRequest } from '@bluechip-automations/shared';
 import {
+  BACKFILL_LOCK_TTL_MS,
   getRuntimeState,
   getSettings,
   setCapturedDownload,
   setPendingCapture,
+  setScanLocked,
   updateRuntimeState,
   updateSettings
 } from '../../shared/storage.js';
@@ -14,6 +16,7 @@ import {
   scheduleNextPollAlarm
 } from '../services/alarm.service.js';
 import {
+  acknowledgeBackfillJob,
   fetchProposalState,
   fetchResumeStats,
   flushPendingQueue,
@@ -104,6 +107,34 @@ export async function handleRuntimeMessage(
 
     case 'REPORT_AUTH_WALL': {
       await pauseForAuthWall(message.reason);
+      return { ok: true };
+    }
+
+    case 'BACKFILL_HEARTBEAT': {
+      const settings = await getSettings();
+      await setScanLocked(true, BACKFILL_LOCK_TTL_MS);
+      const statusParts = [
+        `Backfill ${message.scannedThreads} checked`,
+        `${message.capturedCount} captured`,
+        `${message.skippedCount} skipped`
+      ];
+      if (message.failedCount > 0) statusParts.push(`${message.failedCount} failed`);
+      if (message.currentCandidate) statusParts.push(message.currentCandidate);
+
+      await updateRuntimeState((curr) => ({
+        ...curr,
+        lastScanAt: new Date().toISOString(),
+        lastResult: statusParts.join(' • ')
+      }));
+
+      await acknowledgeBackfillJob(settings.serverUrl, {
+        id: message.jobId,
+        status: 'running',
+        scannedThreads: message.scannedThreads,
+        capturedCount: message.capturedCount,
+        skippedCount: message.skippedCount,
+        failedCount: message.failedCount
+      });
       return { ok: true };
     }
 

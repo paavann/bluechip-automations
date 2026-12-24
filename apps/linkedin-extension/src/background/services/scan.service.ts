@@ -1,5 +1,6 @@
 import type { BackfillDateRangeJob } from '@bluechip-automations/shared';
 import {
+  BACKFILL_LOCK_TTL_MS,
   getRuntimeState,
   getSettings,
   isScanLocked,
@@ -28,7 +29,7 @@ import {
 
 export type ScanTrigger = 'alarm' | 'manual' | 'activity';
 
-const BACKFILL_LOCK_TTL_MS = 20 * 60_000;
+const WORKER_KEEPALIVE_INTERVAL_MS = 20_000;
 
 export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null> {
   const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
@@ -195,13 +196,24 @@ async function executeBackfillJob(
     processedKeys: latestState.processedKeys,
     senderName,
     dateRange: {
+      jobId: job.id,
       startDate: job.startDate,
       endDate: job.endDate,
       ...(job.skipNotify ? { skipNotify: true } : {})
     }
   };
 
-  const summary = await sendMessageToTabWithInjectFallback<ScanSummary>(tabId, message);
+  // Periodically ping chrome.runtime so Chromium MV3 does not suspend the worker during long AI calls.
+  const keepaliveTimer = setInterval(() => {
+    void chrome.runtime.getPlatformInfo().catch(() => undefined);
+  }, WORKER_KEEPALIVE_INTERVAL_MS);
+
+  let summary: ScanSummary | null;
+  try {
+    summary = await sendMessageToTabWithInjectFallback<ScanSummary>(tabId, message);
+  } finally {
+    clearInterval(keepaliveTimer);
+  }
 
   if (summary?.pausedReason) {
     await acknowledgeBackfillJob(serverUrl, {

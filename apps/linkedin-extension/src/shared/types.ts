@@ -78,6 +78,7 @@ export interface FollowupDispatchSummary {
 }
 
 export interface BackfillDateRangeSpec {
+  jobId?: string;
   startDate: string;
   endDate: string;
   skipNotify?: boolean;
@@ -124,4 +125,13 @@ export type ExtensionMessage =
   | { type: 'SEND_LINKEDIN_NOTIFICATIONS'; jobs: LinkedInNotificationJob[]; senderName?: string }
   | { type: 'SEND_PROPOSAL_FOLLOWUPS'; followups: PendingFollowupJob[]; senderName: string }
   | { type: 'FETCH_BLOB_URL'; url: string }
-  | { type: 'WAIT_CAPTURED_DOWNLOAD'; timeoutMs?: number };
+  | { type: 'WAIT_CAPTURED_DOWNLOAD'; timeoutMs?: number }
+  | {
+      type: 'BACKFILL_HEARTBEAT';
+      jobId: string;
+      scannedThreads: number;
+      capturedCount: number;
+      skippedCount: number;
+      failedCount: number;
+      currentCandidate?: string;
+    };

@@ -16,6 +16,7 @@ import type {
 const MAX_STORED_DEDUP_KEYS = 500;
 const MAX_PENDING_QUEUE_ITEMS = 25;
 const SCAN_LOCK_TTL_MS = 120_000;
+export const BACKFILL_LOCK_TTL_MS = 20 * 60_000;
 
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabled: true,

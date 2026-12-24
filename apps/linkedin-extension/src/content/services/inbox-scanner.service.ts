@@ -55,6 +55,16 @@ export async function scanMessagingInbox(
     let failedCount = 0;
     let lastError: string | null = null;
 
+    if (dateRange?.jobId) {
+      await sendBackfillHeartbeat({
+        jobId: dateRange.jobId,
+        scannedThreads,
+        capturedCount,
+        skippedCount,
+        failedCount
+      });
+    }
+
     for (const threadEl of targetThreads) {
       const candidateName = getThreadCandidateName(threadEl);
       if (!isValidCandidateName(candidateName)) {
@@ -66,6 +76,16 @@ export async function scanMessagingInbox(
       const threadId = getThreadId(threadEl, validName);
 
       scannedThreads++;
+      if (dateRange?.jobId) {
+        await sendBackfillHeartbeat({
+          jobId: dateRange.jobId,
+          scannedThreads,
+          capturedCount,
+          skippedCount,
+          failedCount,
+          currentCandidate: validName
+        });
+      }
       await openConversationThread(threadEl, validName);
 
       const attachments = findAttachmentsInActiveThread();
@@ -143,6 +163,16 @@ export async function scanMessagingInbox(
         break;
       }
 
+      if (dateRange?.jobId) {
+        await sendBackfillHeartbeat({
+          jobId: dateRange.jobId,
+          scannedThreads,
+          capturedCount,
+          skippedCount,
+          failedCount
+        });
+      }
+
       await sleep(randomDelayMs(1500, 3000));
     }
 
@@ -152,6 +182,22 @@ export async function scanMessagingInbox(
       await restoreUnreadFilter();
     }
   }
+}
+
+async function sendBackfillHeartbeat(payload: {
+  jobId: string;
+  scannedThreads: number;
+  capturedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  currentCandidate?: string;
+}): Promise<void> {
+  await chrome.runtime
+    .sendMessage({
+      type: 'BACKFILL_HEARTBEAT',
+      ...payload
+    } satisfies ExtensionMessage)
+    .catch(() => undefined);
 }
 
 async function syncKnownProcessedKeys(
