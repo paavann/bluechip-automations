@@ -8,6 +8,8 @@ import { LINKEDIN_INTRO_SYSTEM_PROMPT } from '../prompts/resume-prompts.js';
 import { createLanguageModel, hasUsableAiCredentials } from '../providers/model-factory.js';
 import type { AiProviderConfig } from '../types.js';
 
+const INTRO_TIMEOUT_MS = 20_000;
+
 export async function generatePersonalizedLinkedInMessageWithAi(
   config: AiProviderConfig | null,
   resumeText: string,
@@ -39,7 +41,8 @@ export async function generatePersonalizedLinkedInMessageWithAi(
       system: LINKEDIN_INTRO_SYSTEM_PROMPT,
       prompt: `Write ONLY one crisp personalized sentence (12-25 words) for this candidate.\n\nCANDIDATE PROFILE:\n${candidateSummary}\n\nRESUME EXCERPT:\n${resumeText.slice(0, 6000)}`,
       temperature: 0.5,
-      maxOutputTokens: 120
+      maxOutputTokens: 220,
+      abortSignal: AbortSignal.timeout(INTRO_TIMEOUT_MS)
     });
 
     const sanitizedIntro = sanitizeAiIntro(result.text);

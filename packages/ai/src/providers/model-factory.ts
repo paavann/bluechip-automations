@@ -63,10 +63,23 @@ export function createLanguageModel(config: AiProviderConfig): LanguageModel {
 
     case 'nvidia':
     case 'nvidia_nim': {
+      const disableThinking = /nemotron/i.test(config.model);
       const nvidia = createOpenAICompatible({
         name: 'nvidia',
         apiKey: config.apiKey,
-        baseURL: config.baseUrl || NVIDIA_DEFAULT_BASE_URL
+        baseURL: config.baseUrl || NVIDIA_DEFAULT_BASE_URL,
+        supportsStructuredOutputs: true,
+        ...(disableThinking
+          ? {
+              // Nemotron models burn entire token budgets inside `reasoning_content` unless thinking is disabled.
+              transformRequestBody: (body) => ({
+                ...body,
+                ...(body['chat_template_kwargs'] === undefined
+                  ? { chat_template_kwargs: { enable_thinking: false } }
+                  : {})
+              })
+            }
+          : {})
       });
       return nvidia(config.model);
     }

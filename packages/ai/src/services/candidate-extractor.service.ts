@@ -24,6 +24,8 @@ const candidateSchema = z.object({
   coreAim: z.string().nullable()
 });
 
+const EXTRACTION_TIMEOUT_MS = 30_000;
+
 export async function extractCandidateProfileWithAi(
   config: AiProviderConfig | null,
   resumeText: string,
@@ -42,7 +44,8 @@ export async function extractCandidateProfileWithAi(
       output: Output.object({ schema: candidateSchema }),
       system: CANDIDATE_EXTRACTION_SYSTEM_PROMPT,
       prompt: `Extract candidate profile fields from this resume:\n\n${truncatedText}`,
-      temperature: 0.1
+      temperature: 0.1,
+      abortSignal: AbortSignal.timeout(EXTRACTION_TIMEOUT_MS)
     });
 
     const parsed = result.output;

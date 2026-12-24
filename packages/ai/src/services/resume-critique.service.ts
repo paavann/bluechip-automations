@@ -11,6 +11,8 @@ export interface ResumeCritiqueContext {
 }
 
 const RETRY_BACKOFF_MS = 1200;
+const CRITIQUE_TIMEOUT_MS = 90_000;
+const CRITIQUE_MAX_OUTPUT_TOKENS = 2600;
 
 export async function generateResumeCritiqueWithAi(
   config: AiProviderConfig | null,
@@ -49,7 +51,8 @@ export async function generateResumeCritiqueWithAi(
         system: RESUME_CRITIQUE_SYSTEM_PROMPT,
         prompt,
         temperature: 0.45,
-        maxOutputTokens: 4000
+        maxOutputTokens: CRITIQUE_MAX_OUTPUT_TOKENS,
+        abortSignal: AbortSignal.timeout(CRITIQUE_TIMEOUT_MS)
       });
 
       const cleaned = sanitizeCritiqueOutput(result.text);
@@ -89,9 +92,12 @@ export function generateTemplateCritique(
 
 function sanitizeCritiqueOutput(raw: string): string {
   const withoutThinking = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  const targetIdx = withoutThinking.search(/^Target Positioning:/im);
-  if (targetIdx > 0) {
-    return withoutThinking.slice(targetIdx).trim();
-  }
-  return withoutThinking;
+  const normalizedHeadings = withoutThinking.replace(
+    /^\*{1,2}(Target Positioning:)\*{1,2}/gim,
+    '$1'
+  );
+  const targetIdx = normalizedHeadings.search(/^Target Positioning:/im);
+  const sliced = targetIdx > 0 ? normalizedHeadings.slice(targetIdx).trim() : normalizedHeadings;
+  // Strip accidental salutations right after Target Positioning if a model ignores negative instructions.
+  return sliced.replace(/\n+\*{0,2}Dear [^,\n]+,?\*{0,2}\s*\n+/i, '\n').trim();
 }

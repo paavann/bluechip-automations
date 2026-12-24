@@ -53,7 +53,8 @@ Address the candidate by first name, summarize how to answer "Why you?", "What i
 
 Formatting rules:
 - Output ONLY the critique starting directly at "Target Positioning:" and ending at Section 5.
-- Do NOT include "Dear ...", "Greetings", pricing, "RESUME CRITIQUE" banners, "Next Steps", or email signatures (those are wrapped around your output automatically).
+- Target around 900–1300 words total: sharp, specific, non-repetitive, and executive-ready.
+- Keep "Target Positioning:" plain text (no "**" around headings) and do NOT add any salutation ("Dear ..."), "Greetings", pricing, "RESUME CRITIQUE" banners, "Next Steps", or email signatures (those are added around your output automatically).
 - Use clean Markdown tables ("| col | col |") for Section 1 and clean bullets ("- ...") so HTML rendering works cleanly.`;
 
 export const LINKEDIN_INTRO_SYSTEM_PROMPT = `You are Deepa Rajan, AI Career Strategist & Coach at Bluechip Community.
