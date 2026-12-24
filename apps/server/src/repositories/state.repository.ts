@@ -5,12 +5,14 @@ import type {
   BackfillJobStatus,
   CandidateWorkflowStatus,
   LinkedInNotificationJob,
+  ProcessedResumeRecord,
   ProposalLeadRecord,
   ProposalLeadStatus
 } from '@bluechip-automations/shared';
 
 export interface WorkflowStateSnapshot {
   processedDedupKeys: string[];
+  processedResumes: ProcessedResumeRecord[];
   jobs: LinkedInNotificationJob[];
   backfillJobs: BackfillDateRangeJob[];
   proposalLeads: ProposalLeadRecord[];
@@ -36,6 +38,8 @@ export type ProposalLeadPatch = Partial<
 export interface StateRepository {
   hasProcessedDedupKey(dedupKey: string): Promise<boolean>;
   markDedupKeyProcessed(dedupKey: string): Promise<void>;
+  recordProcessedResume(entry: ProcessedResumeRecord): Promise<void>;
+  listProcessedResumes(): Promise<ProcessedResumeRecord[]>;
   upsertJob(job: LinkedInNotificationJob): Promise<void>;
   listJobs(): Promise<LinkedInNotificationJob[]>;
   listJobsByStatus(status: CandidateWorkflowStatus): Promise<LinkedInNotificationJob[]>;
@@ -82,6 +86,19 @@ export class JsonStateRepository implements StateRepository {
       state.processedDedupKeys.push(dedupKey);
       this.writeSnapshot(state);
     }
+  }
+
+  async recordProcessedResume(entry: ProcessedResumeRecord): Promise<void> {
+    const state = this.readSnapshot();
+    if (!state.processedResumes.some((item) => item.dedupKey === entry.dedupKey)) {
+      state.processedResumes.push(entry);
+      this.writeSnapshot(state);
+    }
+  }
+
+  async listProcessedResumes(): Promise<ProcessedResumeRecord[]> {
+    const state = this.readSnapshot();
+    return state.processedResumes;
   }
 
   async upsertJob(job: LinkedInNotificationJob): Promise<void> {
@@ -210,7 +227,13 @@ export class JsonStateRepository implements StateRepository {
 
   private readSnapshot(): WorkflowStateSnapshot {
     if (!fs.existsSync(this.filePath)) {
-      return { processedDedupKeys: [], jobs: [], backfillJobs: [], proposalLeads: [] };
+      return {
+        processedDedupKeys: [],
+        processedResumes: [],
+        jobs: [],
+        backfillJobs: [],
+        proposalLeads: []
+      };
     }
 
     try {
@@ -220,12 +243,21 @@ export class JsonStateRepository implements StateRepository {
         processedDedupKeys: Array.isArray(parsed.processedDedupKeys)
           ? parsed.processedDedupKeys
           : [],
+        processedResumes: Array.isArray(parsed.processedResumes)
+          ? parsed.processedResumes
+          : [],
         jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
         backfillJobs: Array.isArray(parsed.backfillJobs) ? parsed.backfillJobs : [],
         proposalLeads: Array.isArray(parsed.proposalLeads) ? parsed.proposalLeads : []
       };
     } catch {
-      return { processedDedupKeys: [], jobs: [], backfillJobs: [], proposalLeads: [] };
+      return {
+        processedDedupKeys: [],
+        processedResumes: [],
+        jobs: [],
+        backfillJobs: [],
+        proposalLeads: []
+      };
     }
   }
 

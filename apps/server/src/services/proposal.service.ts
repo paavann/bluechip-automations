@@ -1,6 +1,8 @@
 import {
   buildProposalLeadId,
   extractFirstName,
+  formatIsoDateOnly,
+  isTimestampOnLocalDate,
   isValidProposalRecipientName,
   namesAreSimilar,
   type FollowupAckRequest,
@@ -67,12 +69,12 @@ export class ProposalService {
 
     const now = new Date();
     const leads = await this.stateRepository.listProposalLeads();
-    const todayKey = toLocalDateKey(now);
+    const todayKey = formatIsoDateOnly(now);
 
     const existing = leads.find(
       (lead) =>
         lead.cardId === cleanCardId ||
-        (toLocalDateKey(new Date(lead.submittedAt)) === todayKey &&
+        (formatIsoDateOnly(new Date(lead.submittedAt)) === todayKey &&
           namesAreSimilar(lead.clientName, cleanName))
     );
 
@@ -200,22 +202,5 @@ export class ProposalService {
 }
 
 function countLeadsForLocalDay(leads: ProposalLeadRecord[], reference: Date): number {
-  const targetDay = toLocalDateKey(reference);
-  let count = 0;
-
-  for (const lead of leads) {
-    const parsed = new Date(lead.submittedAt);
-    if (!Number.isNaN(parsed.getTime()) && toLocalDateKey(parsed) === targetDay) {
-      count++;
-    }
-  }
-
-  return count;
-}
-
-function toLocalDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return leads.filter((lead) => isTimestampOnLocalDate(lead.submittedAt, reference)).length;
 }

@@ -10,8 +10,10 @@ import { extractContactFallback, parseResumeBuffer } from '@bluechip-automations
 import {
   calculatePricing,
   extractFirstName,
+  isTimestampOnLocalDate,
   type ResumeProcessRequest,
-  type ResumeProcessResponse
+  type ResumeProcessResponse,
+  type ResumeStatsResponse
 } from '@bluechip-automations/shared';
 import type { Logger } from 'pino';
 import type { StateRepository } from '../repositories/state.repository.js';
@@ -140,8 +142,14 @@ export class ResumePipelineService {
     }
 
     const bothSucceeded = csvOutcome.success && draftOutcome.success;
+    const completedAt = new Date().toISOString();
     if (bothSucceeded) {
       await stateRepository.markDedupKeyProcessed(request.dedupKey);
+      await stateRepository.recordProcessedResume({
+        dedupKey: request.dedupKey,
+        candidateName: profile.name || request.candidateName,
+        processedAt: completedAt
+      });
     }
 
     if (draftOutcome.success && draftOutcome.draftId) {
@@ -153,7 +161,7 @@ export class ResumePipelineService {
         draftId: draftOutcome.draftId,
         candidateEmail: profile.email,
         status: 'draft_pending',
-        createdAt: new Date().toISOString(),
+        createdAt: completedAt,
         personalizedMessage
       });
     }
@@ -189,6 +197,36 @@ export class ResumePipelineService {
       ...(bothSucceeded
         ? {}
         : { error: csvOutcome.error || draftOutcome.error || 'Google Drive/Gmail step failed' })
+    };
+  }
+
+  async getResumeStats(now = new Date()): Promise<ResumeStatsResponse> {
+    const [trackedResumes, jobs] = await Promise.all([
+      this.deps.stateRepository.listProcessedResumes(),
+      this.deps.stateRepository.listJobs()
+    ]);
+
+    // Include historical jobs created before `processedResumes` tracking existed without double-counting.
+    const earliestTrackedMs = trackedResumes.reduce((min, item) => {
+      const ts = Date.parse(item.processedAt);
+      return Number.isNaN(ts) ? min : Math.min(min, ts);
+    }, Infinity);
+
+    const legacyJobs = jobs.filter((job) => {
+      const ts = Date.parse(job.createdAt);
+      return !Number.isNaN(ts) && ts < earliestTrackedMs;
+    });
+
+    const todayTrackedCount = trackedResumes.filter((item) =>
+      isTimestampOnLocalDate(item.processedAt, now)
+    ).length;
+    const todayLegacyCount = legacyJobs.filter((job) =>
+      isTimestampOnLocalDate(job.createdAt, now)
+    ).length;
+
+    return {
+      processedTodayCount: todayTrackedCount + todayLegacyCount,
+      totalProcessedCount: legacyJobs.length + trackedResumes.length
     };
   }
 

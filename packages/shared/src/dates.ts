@@ -98,6 +98,19 @@ export function formatIsoDateOnly(date: Date): string {
 }
 
 /**
+ * Returns true if an ISO/parseable timestamp falls on the same local calendar day as `reference`.
+ */
+export function isTimestampOnLocalDate(
+  timestamp: string | null | undefined,
+  reference = new Date()
+): boolean {
+  if (!timestamp) return false;
+  const parsed = new Date(timestamp);
+  if (Number.isNaN(parsed.getTime())) return false;
+  return formatIsoDateOnly(parsed) === formatIsoDateOnly(reference);
+}
+
+/**
  * Adds calendar months while clamping end-of-month overflow (e.g. Nov 30 + 3 months -> Feb 28/29).
  */
 export function addCalendarMonths(date: Date, months: number): Date {

@@ -16,6 +16,7 @@ export function createApiRouter(params: {
 
   router.get(API_ROUTES.HEALTH, params.healthHandler);
   router.post(API_ROUTES.PROCESS_RESUME, params.resumeController.process);
+  router.get(API_ROUTES.RESUMES_STATS, params.resumeController.getStats);
   router.get(API_ROUTES.NOTIFICATIONS_PENDING, params.notificationController.listPending);
   router.post(API_ROUTES.NOTIFICATIONS_ACK, params.notificationController.acknowledge);
   router.get(API_ROUTES.DEV_BACKFILL, params.backfillController.list);

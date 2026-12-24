@@ -36,6 +36,17 @@ export interface ResumeProcessResponse {
   error?: string;
 }
 
+export interface ProcessedResumeRecord {
+  dedupKey: string;
+  candidateName: string;
+  processedAt: string;
+}
+
+export interface ResumeStatsResponse {
+  processedTodayCount: number;
+  totalProcessedCount: number;
+}
+
 export interface HealthResponse {
   status: 'OK';
   service: string;

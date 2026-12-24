@@ -37,4 +37,9 @@ export class ResumeController {
     const httpStatus = result.status === 'error' ? 500 : 200;
     res.status(httpStatus).json(result);
   };
+
+  getStats = async (_req: Request, res: Response): Promise<void> => {
+    const stats = await this.pipeline.getResumeStats();
+    res.json(stats);
+  };
 }
