@@ -44,14 +44,33 @@ export interface CreateDraftInput {
 export interface CreateDraftResult {
   success: boolean;
   draftId?: string;
+  draftMessageId?: string;
+  draftThreadId?: string;
+  draftSubject?: string;
   draftLink?: string;
   error?: string;
 }
 
+export interface CheckDraftSentInput {
+  draftId: string;
+  draftThreadId?: string;
+  draftSubject?: string;
+  createdAt: string;
+  candidateName: string;
+  candidateEmail?: string | null;
+}
+
 export interface SentDetectionResult {
   wasSent: boolean;
-  detectedBy?: 'draft_deleted' | 'sent_folder_header' | 'sent_folder_body_scan';
+  draftMissing?: boolean;
+  detectedBy?: 'draft_thread_sent' | 'sent_folder_subject' | 'sent_folder_header';
   messageId?: string;
+  error?: string;
+}
+
+export interface PriorEmailCheckResult {
+  alreadyEmailed: boolean;
+  matchedQuery?: string;
   error?: string;
 }
 

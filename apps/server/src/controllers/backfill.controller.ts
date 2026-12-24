@@ -13,7 +13,8 @@ import type { StateRepository } from '../repositories/state.repository.js';
 
 const createBackfillSchema = z.object({
   startDate: z.string().min(1),
-  endDate: z.string().min(1)
+  endDate: z.string().min(1),
+  noNotify: z.boolean().optional()
 });
 
 const ackBackfillSchema = z.object({
@@ -69,6 +70,7 @@ export class BackfillController {
       startDate: validation.startIso,
       endDate: validation.endIso,
       unreadOnly: false,
+      ...(parsed.data.noNotify ? { skipNotify: true } : {}),
       status: 'pending',
       createdAt: new Date().toISOString()
     };

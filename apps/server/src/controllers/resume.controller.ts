@@ -11,7 +11,8 @@ const processResumeBodySchema = z.object({
   fileSizeBytes: z.number().nonnegative(),
   fileBase64: z.string().min(1),
   source: z.literal('linkedin-extension'),
-  capturedAt: z.string().min(1)
+  capturedAt: z.string().min(1),
+  skipNotify: z.boolean().optional()
 });
 
 export class ResumeController {

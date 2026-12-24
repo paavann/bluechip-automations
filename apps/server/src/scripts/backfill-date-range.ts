@@ -11,6 +11,7 @@ interface ParsedCliArgs {
   endDate?: string;
   serverUrl?: string;
   statusOnly: boolean;
+  noNotify: boolean;
 }
 
 function parseArgs(argv: string[]): ParsedCliArgs {
@@ -19,6 +20,7 @@ function parseArgs(argv: string[]): ParsedCliArgs {
   let endDate: string | undefined;
   let serverUrl: string | undefined;
   let statusOnly = false;
+  let noNotify = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? '';
@@ -30,6 +32,8 @@ function parseArgs(argv: string[]): ParsedCliArgs {
       serverUrl = argv[++i];
     } else if (arg === '--status') {
       statusOnly = true;
+    } else if (arg === '--no-notify') {
+      noNotify = true;
     } else if (!arg.startsWith('-')) {
       positionals.push(arg);
     }
@@ -39,7 +43,8 @@ function parseArgs(argv: string[]): ParsedCliArgs {
     startDate: startDate ?? positionals[0],
     endDate: endDate ?? positionals[1],
     serverUrl,
-    statusOnly
+    statusOnly,
+    noNotify
   };
 }
 
@@ -47,12 +52,13 @@ function printUsage(): void {
   console.error(
     [
       'Usage:',
-      '  pnpm backfill --from YYYY-MM-DD --to YYYY-MM-DD [--server http://localhost:3000]',
+      '  pnpm backfill --from YYYY-MM-DD --to YYYY-MM-DD [--no-notify] [--server http://localhost:3000]',
       '  pnpm backfill --status',
       '',
       'Rules:',
       '  - Dev-only option (not exposed in the Chrome extension UI).',
       '  - Maximum 3 calendar months between startDate and endDate.',
+      '  - --no-notify skips queuing post-draft LinkedIn DMs for this backfill batch.',
       '  - Scans both read and unread LinkedIn threads in range; already-processed attachments are skipped.'
     ].join('\n')
   );
@@ -95,7 +101,11 @@ async function main(): Promise<void> {
   const res = await fetch(`${baseUrl}${API_ROUTES.DEV_BACKFILL}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ startDate: check.startIso, endDate: check.endIso })
+    body: JSON.stringify({
+      startDate: check.startIso,
+      endDate: check.endIso,
+      ...(args.noNotify ? { noNotify: true } : {})
+    })
   });
 
   const payload = (await res.json().catch(() => null)) as CreateBackfillResponse | null;

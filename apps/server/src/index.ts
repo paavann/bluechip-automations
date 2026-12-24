@@ -30,6 +30,7 @@ function bootstrap(): void {
     aiConfig: config.ai,
     driveCsvAdapter,
     gmailDraftAdapter,
+    gmailSentWatcherAdapter: sentWatcherAdapter,
     stateRepository,
     logger
   });

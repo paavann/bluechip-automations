@@ -56,7 +56,11 @@ export interface StateRepository {
   updateJobStatus(
     id: string,
     status: CandidateWorkflowStatus,
-    patch?: Partial<Pick<LinkedInNotificationJob, 'sentDetectedAt' | 'notifiedAt' | 'error'>>
+    patch?: Partial<
+      Pick<LinkedInNotificationJob, 'sentDetectedAt' | 'notifiedAt' | 'error'> & {
+        draftMissingSince: string | null;
+      }
+    >
   ): Promise<boolean>;
   enqueueBackfillJob(job: BackfillDateRangeJob): Promise<void>;
   listBackfillJobs(): Promise<BackfillDateRangeJob[]>;
@@ -137,7 +141,11 @@ export class JsonStateRepository implements StateRepository {
   async updateJobStatus(
     id: string,
     status: CandidateWorkflowStatus,
-    patch?: Partial<Pick<LinkedInNotificationJob, 'sentDetectedAt' | 'notifiedAt' | 'error'>>
+    patch?: Partial<
+      Pick<LinkedInNotificationJob, 'sentDetectedAt' | 'notifiedAt' | 'error'> & {
+        draftMissingSince: string | null;
+      }
+    >
   ): Promise<boolean> {
     const state = this.readSnapshot();
     const job = state.jobs.find((item) => item.id === id);
@@ -147,6 +155,13 @@ export class JsonStateRepository implements StateRepository {
     if (patch?.sentDetectedAt) job.sentDetectedAt = patch.sentDetectedAt;
     if (patch?.notifiedAt) job.notifiedAt = patch.notifiedAt;
     if (patch?.error !== undefined) job.error = patch.error;
+    if (patch?.draftMissingSince !== undefined) {
+      if (patch.draftMissingSince === null) {
+        delete job.draftMissingSince;
+      } else {
+        job.draftMissingSince = patch.draftMissingSince;
+      }
+    }
 
     this.writeSnapshot(state);
     return true;

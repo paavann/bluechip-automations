@@ -51,6 +51,9 @@ export class GmailDraftAdapter {
       return {
         success: Boolean(draftId),
         draftId,
+        draftMessageId: res.data.message?.id ?? undefined,
+        draftThreadId: res.data.message?.threadId ?? undefined,
+        draftSubject: rendered.subject,
         draftLink: draftId ? `https://mail.google.com/mail/u/0/#drafts/${draftId}` : undefined
       };
     } catch (err) {

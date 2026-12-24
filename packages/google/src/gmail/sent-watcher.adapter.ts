@@ -1,8 +1,14 @@
 import { google } from 'googleapis';
 import { createGoogleOAuthClient } from '../auth/oauth.client.js';
-import type { GoogleOAuthConfig, SentDetectionResult } from '../types.js';
+import type {
+  CheckDraftSentInput,
+  GoogleOAuthConfig,
+  PriorEmailCheckResult,
+  SentDetectionResult
+} from '../types.js';
 
-const SENT_LOOKBACK_HOURS = 72;
+const PROPOSAL_SUBJECT_PHRASE = 'Resume & LinkedIn Profile Enhancement Proposal';
+const CLOCK_SKEW_BUFFER_SECONDS = 120;
 
 export class GmailSentWatcherAdapter {
   private readonly oauthConfig: GoogleOAuthConfig;
@@ -11,11 +17,62 @@ export class GmailSentWatcherAdapter {
     this.oauthConfig = oauthConfig;
   }
 
-  async checkIfDraftWasSent(
-    draftId: string,
-    candidateName: string,
-    candidateEmail?: string | null
-  ): Promise<SentDetectionResult> {
+  /**
+   * Checks Gmail Sent history to avoid creating duplicate drafts for candidates already emailed.
+   */
+  async hasAlreadyEmailedCandidate(
+    candidateEmail: string | null,
+    candidateName: string
+  ): Promise<PriorEmailCheckResult> {
+    const auth = createGoogleOAuthClient(this.oauthConfig);
+    if (!auth) {
+      return { alreadyEmailed: false };
+    }
+
+    const gmail = google.gmail({ version: 'v1', auth });
+    const cleanEmail = (candidateEmail ?? '').trim();
+    const cleanName = sanitizeSearchText(candidateName);
+
+    const queries: string[] = [];
+    if (cleanEmail) {
+      queries.push(`in:sent from:me to:${cleanEmail}`);
+    } else if (cleanName.length >= 3) {
+      queries.push(
+        `in:sent from:me subject:"${PROPOSAL_SUBJECT_PHRASE}" subject:"${cleanName}"`,
+        `in:sent from:me to:"${cleanName}"`
+      );
+    }
+
+    if (queries.length === 0) {
+      return { alreadyEmailed: false };
+    }
+
+    try {
+      for (const query of queries) {
+        const res = await gmail.users.messages.list({
+          userId: 'me',
+          q: query,
+          maxResults: 1
+        });
+
+        if ((res.data.messages?.length ?? 0) > 0) {
+          return { alreadyEmailed: true, matchedQuery: query };
+        }
+      }
+
+      return { alreadyEmailed: false };
+    } catch (err) {
+      return {
+        alreadyEmailed: false,
+        error: err instanceof Error ? err.message : 'Prior sent-email check failed'
+      };
+    }
+  }
+
+  /**
+   * Verifies that THIS specific proposal draft was actually sent (never triggered by unrelated emails or discarded drafts).
+   */
+  async checkIfDraftWasSent(input: CheckDraftSentInput): Promise<SentDetectionResult> {
     const auth = createGoogleOAuthClient(this.oauthConfig);
     if (!auth) {
       return { wasSent: false, error: 'Google OAuth token not configured or missing' };
@@ -23,51 +80,93 @@ export class GmailSentWatcherAdapter {
 
     const gmail = google.gmail({ version: 'v1', auth });
 
-    // Method 1: Draft ID deleted (returns 404 once Gmail sends the draft).
+    // 1. If we recorded the draft's Gmail threadId, check whether THIS thread now holds a SENT message.
+    if (input.draftThreadId) {
+      const threadMatch = await this.findSentMessageInThread(gmail, input.draftThreadId);
+      if (threadMatch.wasSent) {
+        return threadMatch;
+      }
+      if (threadMatch.error) {
+        return threadMatch;
+      }
+    }
+
+    // 2. Check if the specific draft still exists in Drafts.
     try {
-      await gmail.users.drafts.get({ userId: 'me', id: draftId });
+      await gmail.users.drafts.get({ userId: 'me', id: input.draftId });
+      // Draft still sits unsent in Gmail: do NOT match unrelated emails sent to the same candidate.
+      return { wasSent: false, draftMissing: false };
+    } catch (err) {
+      if (!isHttp404(err)) {
+        return {
+          wasSent: false,
+          error: err instanceof Error ? err.message : 'Draft check error'
+        };
+      }
+    }
+
+    // 3. Draft returned 404 (sent OR discarded): require a SENT match after `createdAt` with proposal subject.
+    const subjectResult = await this.findProposalSentAfterCreation(gmail, input);
+    if (subjectResult.wasSent || subjectResult.error) {
+      return subjectResult;
+    }
+
+    return { wasSent: false, draftMissing: true };
+  }
+
+  private async findSentMessageInThread(
+    gmail: ReturnType<typeof google.gmail>,
+    threadId: string
+  ): Promise<SentDetectionResult> {
+    try {
+      const res = await gmail.users.threads.get({
+        userId: 'me',
+        id: threadId,
+        format: 'minimal'
+      });
+
+      const sentMsg = (res.data.messages ?? []).find((m) => m.labelIds?.includes('SENT'));
+      if (sentMsg?.id) {
+        return {
+          wasSent: true,
+          detectedBy: 'draft_thread_sent',
+          messageId: sentMsg.id
+        };
+      }
+
+      return { wasSent: false };
     } catch (err) {
       if (isHttp404(err)) {
-        return { wasSent: true, detectedBy: 'draft_deleted' };
+        return { wasSent: false };
       }
       return {
         wasSent: false,
-        error: err instanceof Error ? err.message : 'Draft check error'
+        error: err instanceof Error ? err.message : 'Thread lookup failed'
       };
     }
-
-    // Method 2: Fallback Sent-folder check for Gmail web delay in deleting draft IDs.
-    return await this.checkSentFolder(gmail, candidateName, candidateEmail);
   }
 
-  private async checkSentFolder(
+  private async findProposalSentAfterCreation(
     gmail: ReturnType<typeof google.gmail>,
-    candidateName: string,
-    candidateEmail?: string | null
+    input: CheckDraftSentInput
   ): Promise<SentDetectionResult> {
-    const cleanName = candidateName.trim();
-    const cleanEmail = (candidateEmail ?? '').trim();
-    if (cleanName.length < 2 && !cleanEmail) return { wasSent: false };
+    const cleanEmail = (input.candidateEmail ?? '').trim();
+    const cleanName = sanitizeSearchText(input.candidateName);
+    const createdEpochSec = toAfterEpochSeconds(input.createdAt);
+    const subjectPhrase = sanitizeSearchText(input.draftSubject || PROPOSAL_SUBJECT_PHRASE);
 
-    const parts = cleanName.split(/\s+/).filter((p) => p.length > 1);
-    const firstName = parts[0] ?? '';
-    const lastName = parts.length > 1 ? parts[parts.length - 1] : '';
-
-    const pastDate = new Date(Date.now() - SENT_LOOKBACK_HOURS * 3_600_000);
-    const afterDate = pastDate.toISOString().split('T')[0];
-
-    const queries = [
-      ...(cleanEmail ? [`in:sent from:me to:${cleanEmail} after:${afterDate}`] : []),
-      ...(cleanName.length >= 2
-        ? [
-            `in:sent from:me subject:"${cleanName}" after:${afterDate}`,
-            `in:sent from:me to:"${cleanName}" after:${afterDate}`
-          ]
-        : []),
-      ...(lastName
-        ? [`in:sent from:me subject:"${firstName} ${lastName}" after:${afterDate}`]
-        : [])
-    ];
+    const queries: string[] = [];
+    if (cleanEmail) {
+      queries.push(
+        `in:sent from:me to:${cleanEmail} subject:"${subjectPhrase}" after:${createdEpochSec}`,
+        `in:sent from:me to:${cleanEmail} subject:"${PROPOSAL_SUBJECT_PHRASE}" after:${createdEpochSec}`
+      );
+    } else if (cleanName.length >= 2) {
+      queries.push(
+        `in:sent from:me subject:"${subjectPhrase}" after:${createdEpochSec}`,
+        `in:sent from:me subject:"${PROPOSAL_SUBJECT_PHRASE}" subject:"${cleanName}" after:${createdEpochSec}`
+      );
+    }
 
     try {
       for (const query of queries) {
@@ -81,7 +180,7 @@ export class GmailSentWatcherAdapter {
         if (match?.id) {
           return {
             wasSent: true,
-            detectedBy: 'sent_folder_header',
+            detectedBy: 'sent_folder_subject',
             messageId: match.id
           };
         }
@@ -91,10 +190,22 @@ export class GmailSentWatcherAdapter {
     } catch (err) {
       return {
         wasSent: false,
-        error: err instanceof Error ? err.message : 'Sent folder search failed'
+        error: err instanceof Error ? err.message : 'Sent folder verification failed'
       };
     }
   }
+}
+
+function toAfterEpochSeconds(createdAtIso: string): number {
+  const parsedMs = Date.parse(createdAtIso);
+  const baseSeconds = Number.isNaN(parsedMs)
+    ? Math.floor(Date.now() / 1000) - 3600
+    : Math.floor(parsedMs / 1000);
+  return Math.max(0, baseSeconds - CLOCK_SKEW_BUFFER_SECONDS);
+}
+
+function sanitizeSearchText(value: string): string {
+  return value.replace(/["\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function isHttp404(err: unknown): boolean {

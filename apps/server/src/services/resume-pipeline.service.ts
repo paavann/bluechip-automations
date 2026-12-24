@@ -5,7 +5,11 @@ import {
   generateResumeCritiqueWithAi,
   type AiProviderConfig
 } from '@bluechip-automations/ai';
-import type { DriveCsvAdapter, GmailDraftAdapter } from '@bluechip-automations/google';
+import type {
+  DriveCsvAdapter,
+  GmailDraftAdapter,
+  GmailSentWatcherAdapter
+} from '@bluechip-automations/google';
 import { extractContactFallback, parseResumeBuffer } from '@bluechip-automations/resume-parser';
 import {
   calculatePricing,
@@ -22,6 +26,7 @@ export interface ResumePipelineDeps {
   aiConfig: AiProviderConfig | null;
   driveCsvAdapter: DriveCsvAdapter;
   gmailDraftAdapter: GmailDraftAdapter;
+  gmailSentWatcherAdapter?: GmailSentWatcherAdapter;
   stateRepository: StateRepository;
   logger: Logger;
 }
@@ -80,6 +85,62 @@ export class ResumePipelineService {
       isInternational: fallbackContact.isInternational,
       yearsExperience: fallbackContact.yearsExperience
     });
+
+    const priorEmail = this.deps.gmailSentWatcherAdapter
+      ? await this.deps.gmailSentWatcherAdapter.hasAlreadyEmailedCandidate(
+          profile.email,
+          profile.name
+        )
+      : { alreadyEmailed: false };
+
+    if (priorEmail.alreadyEmailed) {
+      const csvOnlyOutcome = await this.enqueueCsvWrite(async () => {
+        return await this.deps.driveCsvAdapter.appendCandidateRow({
+          name: profile.name,
+          phone: profile.phone,
+          email: profile.email,
+          location: profile.location,
+          yearsExperience: profile.yearsExperience,
+          capturedAt: request.capturedAt
+        });
+      });
+
+      if (!csvOnlyOutcome.success) {
+        logger.warn({ error: csvOnlyOutcome.error }, 'Drive CSV update failed');
+      } else {
+        await stateRepository.markDedupKeyProcessed(request.dedupKey);
+        await stateRepository.recordProcessedResume({
+          dedupKey: request.dedupKey,
+          candidateName: profile.name || request.candidateName,
+          processedAt: new Date().toISOString()
+        });
+      }
+
+      logger.info(
+        {
+          candidateName: profile.name,
+          email: profile.email,
+          matchedQuery: priorEmail.matchedQuery,
+          csvUpdated: csvOnlyOutcome.success
+        },
+        'Skipped Gmail draft and LinkedIn notification because candidate was already emailed previously'
+      );
+
+      return {
+        success: csvOnlyOutcome.success,
+        status: csvOnlyOutcome.success ? 'processed' : 'error',
+        message: csvOnlyOutcome.success
+          ? 'Already emailed previously; CSV updated and draft/LinkedIn notification skipped'
+          : 'Already emailed previously, but Drive CSV update failed',
+        profile,
+        csvUpdated: csvOnlyOutcome.success,
+        draftId: null,
+        draftLink: null,
+        ...(csvOnlyOutcome.success
+          ? {}
+          : { error: csvOnlyOutcome.error || 'Google Drive CSV update failed' })
+      };
+    }
 
     // Run AI critique and LinkedIn message sequentially so rate-limited providers avoid 429 bursts.
     const critiqueResult = await generateResumeCritiqueWithAi(this.deps.aiConfig, parsed.text, {
@@ -152,13 +213,16 @@ export class ResumePipelineService {
       });
     }
 
-    if (draftOutcome.success && draftOutcome.draftId) {
+    if (!request.skipNotify && draftOutcome.success && draftOutcome.draftId) {
       await stateRepository.upsertJob({
         id: crypto.randomUUID(),
         candidateName: request.candidateName,
         firstName: extractFirstName(profile.name || request.candidateName),
         threadId: request.threadId,
         draftId: draftOutcome.draftId,
+        ...(draftOutcome.draftMessageId ? { draftMessageId: draftOutcome.draftMessageId } : {}),
+        ...(draftOutcome.draftThreadId ? { draftThreadId: draftOutcome.draftThreadId } : {}),
+        ...(draftOutcome.draftSubject ? { draftSubject: draftOutcome.draftSubject } : {}),
         candidateEmail: profile.email,
         status: 'draft_pending',
         createdAt: completedAt,

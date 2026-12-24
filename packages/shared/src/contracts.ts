@@ -11,6 +11,7 @@ export interface ResumeProcessRequest {
   fileBase64: string;
   source: 'linkedin-extension';
   capturedAt: string;
+  skipNotify?: boolean;
 }
 
 export interface ExtractedCandidateProfile {
@@ -64,10 +65,12 @@ export interface CapturedResumeCandidate {
   fileSizeBytes: number;
   fileBase64: string;
   capturedAt: string;
+  skipNotify?: boolean;
 }
 
 export type CandidateWorkflowStatus =
   | 'draft_pending'
+  | 'draft_discarded'
   | 'email_sent'
   | 'linkedin_notified'
   | 'notification_failed';
@@ -78,6 +81,10 @@ export interface LinkedInNotificationJob {
   firstName: string;
   threadId: string;
   draftId: string;
+  draftMessageId?: string;
+  draftThreadId?: string;
+  draftSubject?: string;
+  draftMissingSince?: string;
   candidateEmail: string | null;
   status: CandidateWorkflowStatus;
   createdAt: string;
@@ -108,6 +115,7 @@ export interface BackfillDateRangeJob {
   startDate: string;
   endDate: string;
   unreadOnly: boolean;
+  skipNotify?: boolean;
   status: BackfillJobStatus;
   createdAt: string;
   startedAt?: string;
@@ -122,6 +130,7 @@ export interface BackfillDateRangeJob {
 export interface CreateBackfillRequest {
   startDate: string;
   endDate: string;
+  noNotify?: boolean;
 }
 
 export interface CreateBackfillResponse {
