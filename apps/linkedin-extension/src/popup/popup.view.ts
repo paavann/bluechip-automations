@@ -83,7 +83,6 @@ export function renderPopup(data: PopupStateResponse): void {
 }
 
 function renderActivity(rawResult: string): void {
-  const dot = getElement<HTMLElement>('lastResultDot');
   const primary = getElement<HTMLElement>('lastResultPrimary');
   const chipsContainer = getElement<HTMLElement>('lastBreakdownRow');
 
@@ -94,24 +93,7 @@ function renderActivity(rawResult: string): void {
 
   const headline = parts[0] ?? 'Idle';
   const extras = parts.slice(1);
-  primary.textContent = headline;
-
-  const lower = rawResult.toLowerCase();
-  if (lower.includes('failed') || lower.includes('offline') || lower.includes('paused')) {
-    dot.className = 'activity-dot activity-dot-err';
-  } else if (
-    lower.includes('captured') ||
-    lower.includes('sent') ||
-    lower.includes('processed') ||
-    lower.includes('notified') ||
-    lower.includes('flushed')
-  ) {
-    dot.className = 'activity-dot activity-dot-ok';
-  } else if (lower.includes('checked') || lower.includes('dry-run')) {
-    dot.className = 'activity-dot activity-dot-info';
-  } else {
-    dot.className = 'activity-dot activity-dot-muted';
-  }
+  renderHighlightedCounts(primary, headline);
 
   chipsContainer.replaceChildren();
   if (extras.length === 0) {
@@ -133,6 +115,22 @@ function renderActivity(rawResult: string): void {
     chipsContainer.appendChild(chip);
   }
   chipsContainer.classList.remove('hidden');
+}
+
+function renderHighlightedCounts(container: HTMLElement, text: string): void {
+  container.replaceChildren();
+  const segments = text.split(/(\b\d+\b)/);
+  for (const segment of segments) {
+    if (!segment) continue;
+    if (/^\d+$/.test(segment)) {
+      const span = document.createElement('span');
+      span.className = 'activity-count';
+      span.textContent = segment;
+      container.appendChild(span);
+    } else {
+      container.appendChild(document.createTextNode(segment));
+    }
+  }
 }
 
 function formatCompactHost(url: string): string {
