@@ -87,7 +87,8 @@ export async function handleRuntimeMessage(
       const req: ResumeProcessRequest = {
         ...message.candidate,
         source: 'linkedin-extension',
-        ...(message.skipNotify ? { skipNotify: true } : {})
+        ...(message.skipNotify ? { skipNotify: true } : {}),
+        ...(message.async ? { async: true } : {})
       };
       return await submitResumeToBackend(req);
     }
@@ -127,7 +128,7 @@ export async function handleRuntimeMessage(
         lastResult: statusParts.join(' • ')
       }));
 
-      await acknowledgeBackfillJob(settings.serverUrl, {
+      void acknowledgeBackfillJob(settings.serverUrl, {
         id: message.jobId,
         status: 'running',
         scannedThreads: message.scannedThreads,

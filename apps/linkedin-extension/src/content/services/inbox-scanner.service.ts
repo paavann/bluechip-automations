@@ -76,8 +76,8 @@ export async function scanMessagingInbox(
       const threadId = getThreadId(threadEl, validName);
 
       scannedThreads++;
-      if (dateRange?.jobId) {
-        await sendBackfillHeartbeat({
+      if (dateRange?.jobId && (scannedThreads === 1 || scannedThreads % 5 === 0)) {
+        void sendBackfillHeartbeat({
           jobId: dateRange.jobId,
           scannedThreads,
           capturedCount,
@@ -86,7 +86,7 @@ export async function scanMessagingInbox(
           currentCandidate: validName
         });
       }
-      await openConversationThread(threadEl, validName);
+      await openConversationThread(threadEl, validName, { fast: Boolean(dateRange) });
 
       const attachments = findAttachmentsInActiveThread();
       console.info(`[ResumeWatcher] ${validName}: found ${attachments.length} attachment(s)`);
@@ -146,7 +146,8 @@ export async function scanMessagingInbox(
         const submitResp = (await chrome.runtime.sendMessage({
           type: 'SUBMIT_RESUME',
           candidate: candidatePayload,
-          ...(dateRange?.skipNotify ? { skipNotify: true } : {})
+          ...(dateRange?.skipNotify ? { skipNotify: true } : {}),
+          ...(dateRange ? { async: true } : {})
         } satisfies ExtensionMessage)) as ResumeProcessResponse;
 
         if (submitResp?.status === 'duplicate') {
@@ -164,16 +165,17 @@ export async function scanMessagingInbox(
       }
 
       if (dateRange?.jobId) {
-        await sendBackfillHeartbeat({
+        void sendBackfillHeartbeat({
           jobId: dateRange.jobId,
           scannedThreads,
           capturedCount,
           skippedCount,
-          failedCount
+          failedCount,
+          currentCandidate: validName
         });
       }
 
-      await sleep(randomDelayMs(1500, 3000));
+      await sleep(dateRange ? randomDelayMs(350, 750) : randomDelayMs(1500, 3000));
     }
 
     return { scannedThreads, capturedCount, skippedCount, failedCount, lastError };

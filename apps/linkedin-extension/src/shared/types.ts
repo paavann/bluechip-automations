@@ -106,7 +106,12 @@ export type ExtensionMessage =
   | { type: 'CHECK_ALREADY_PROCESSED'; dedupKeys: string[] }
   | { type: 'ARM_DOWNLOAD_CAPTURE'; capture: Omit<PendingDownloadCapture, 'armedAt' | 'tabId'> }
   | { type: 'CANCEL_DOWNLOAD_CAPTURE' }
-  | { type: 'SUBMIT_RESUME'; candidate: CapturedResumeCandidate; skipNotify?: boolean }
+  | {
+      type: 'SUBMIT_RESUME';
+      candidate: CapturedResumeCandidate;
+      skipNotify?: boolean;
+      async?: boolean;
+    }
   | { type: 'RECORD_SUBMITTED_PROPOSAL'; proposal: ProposalSubmittedRequest }
   | { type: 'REPORT_AUTH_WALL'; reason: string }
   | {

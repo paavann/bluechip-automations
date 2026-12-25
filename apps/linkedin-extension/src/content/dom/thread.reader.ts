@@ -70,15 +70,15 @@ export async function collectEligibleThreads(options: ThreadCollectionOptions): 
 
       const prevHeight = scrollEl.scrollHeight;
       scrollEl.scrollTop = scrollEl.scrollHeight;
-      await sleep(parsedRange ? 1100 : 900);
+      const grew = await waitForScrollGrowth(scrollEl, prevHeight, parsedRange ? 1100 : 900);
 
-      if (scrollEl.scrollHeight === prevHeight) {
+      if (!grew) {
         stalledAttempts++;
         // Allow one extra pause on backfill scrolls in case LinkedIn network pagination is slow.
         if (!parsedRange || stalledAttempts >= 2) {
           break;
         }
-        await sleep(1200);
+        await waitForScrollGrowth(scrollEl, prevHeight, 1200);
       } else {
         stalledAttempts = 0;
       }
@@ -99,6 +99,9 @@ export async function collectEligibleThreads(options: ThreadCollectionOptions): 
 
     if (!matchesTimeWindow) continue;
     if (options.unreadOnly && !isThreadUnread(threadEl)) continue;
+
+    // During backfill, skip threads where the sidebar preview shows you sent the very last message.
+    if (options.dateRange && isSidebarLastMessageFromSelf(threadEl)) continue;
 
     eligible.push(threadEl);
     if (options.maxResultCount && eligible.length >= options.maxResultCount) {
@@ -127,7 +130,8 @@ function resolveScrollContainer(listEl: HTMLElement | null): HTMLElement | null 
 
 export async function openConversationThread(
   threadEl: Element,
-  expectedCandidateName?: string
+  expectedCandidateName?: string,
+  options: { fast?: boolean } = {}
 ): Promise<void> {
   const previousHeader = getActiveThreadHeaderText();
   const clickTarget =
@@ -137,15 +141,26 @@ export async function openConversationThread(
   clickTarget.scrollIntoView({ block: 'nearest' });
   clickTarget.click();
 
-  await waitForThreadToLoad(expectedCandidateName, previousHeader);
+  await waitForThreadToLoad(expectedCandidateName, previousHeader, options.fast ?? false);
 
   const msgList = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.messageList);
-  if (msgList) {
-    // Scroll slightly up then to bottom so LinkedIn renders older attachment cards.
+  if (!msgList) return;
+
+  msgList.scrollTop = msgList.scrollHeight;
+  await sleep(options.fast ? randomDelayMs(250, 420) : randomDelayMs(500, 800));
+
+  const hasVisibleAttachment = Boolean(
+    msgList.querySelector(
+      `${LINKEDIN_SELECTORS.primaryAttachmentButton}, ${LINKEDIN_SELECTORS.attachmentFilename}, ${LINKEDIN_SELECTORS.fallbackAttachmentTriggers}`
+    )
+  );
+  const isLongThread = msgList.scrollHeight > msgList.clientHeight * 1.4;
+  if (!hasVisibleAttachment && (!options.fast || isLongThread)) {
+    // Scroll slightly up then to bottom so LinkedIn renders older lazy attachment cards.
     msgList.scrollTop = Math.max(0, msgList.scrollTop - 400);
-    await sleep(400);
+    await sleep(options.fast ? 250 : 400);
     msgList.scrollTop = msgList.scrollHeight;
-    await sleep(randomDelayMs(1000, 1600));
+    await sleep(options.fast ? randomDelayMs(450, 700) : randomDelayMs(900, 1400));
   }
 }
 
@@ -156,24 +171,47 @@ function getActiveThreadHeaderText(): string {
 
 async function waitForThreadToLoad(
   expectedCandidateName: string | undefined,
-  previousHeader: string
+  previousHeader: string,
+  fast: boolean
 ): Promise<void> {
   const firstWord = (expectedCandidateName ?? '').trim().toLowerCase().split(/\s+/)[0] ?? '';
   const startedAt = Date.now();
+  const maxWaitMs = fast ? 3200 : 6500;
 
-  while (Date.now() - startedAt < 6500) {
+  while (Date.now() - startedAt < maxWaitMs) {
     const currentHeader = getActiveThreadHeaderText();
     const matchedExpected = firstWord.length >= 2 && currentHeader.includes(firstWord);
     const changedHeader = Boolean(currentHeader && currentHeader !== previousHeader);
 
     if (matchedExpected || changedHeader) {
-      await sleep(randomDelayMs(800, 1300));
+      await sleep(fast ? randomDelayMs(220, 400) : randomDelayMs(750, 1200));
       return;
     }
-    await sleep(300);
+    await sleep(150);
   }
 
-  await sleep(randomDelayMs(1000, 1500));
+  await sleep(fast ? randomDelayMs(300, 500) : randomDelayMs(900, 1400));
+}
+
+async function waitForScrollGrowth(
+  scrollEl: HTMLElement,
+  prevHeight: number,
+  maxWaitMs: number
+): Promise<boolean> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < maxWaitMs) {
+    if (scrollEl.scrollHeight > prevHeight) {
+      return true;
+    }
+    await sleep(150);
+  }
+  return scrollEl.scrollHeight > prevHeight;
+}
+
+function isSidebarLastMessageFromSelf(threadEl: Element): boolean {
+  const snippetEl = threadEl.querySelector(LINKEDIN_SELECTORS.threadSnippet);
+  const snippet = (snippetEl?.textContent ?? '').trim().replace(/\s+/g, ' ');
+  return /^you\s*:/i.test(snippet);
 }
 
 export async function findConversationThread(

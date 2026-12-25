@@ -16,6 +16,8 @@ export const LINKEDIN_SELECTORS = {
   threadLink: 'a[href*="/messaging/thread/"]',
   threadTimestamp:
     'time.msg-conversation-listitem__time-stamp, .msg-conversation-card__time-stamp, time',
+  threadSnippet:
+    '.msg-conversation-card__message-snippet, .msg-conversation-listitem__message-snippet, p[class*="message-snippet"]',
   unreadContainer:
     '.msg-conversation-card__convo-item-container--unread, .msg-conversation-card__message-snippet--unread, [class*="--unread"]',
   unreadBadge:
