@@ -80,6 +80,9 @@ export async function runProposalBatchOnPage(
     processedSet.add(nextEntry.cardId);
 
     const outcome = await processSingleProposalCard(nextEntry, config);
+    if (outcome.resolvedCardId) {
+      processedSet.add(outcome.resolvedCardId);
+    }
     if (outcome.status === 'submitted') {
       submittedCount++;
       consecutiveFailures = 0;
@@ -115,7 +118,11 @@ function findNextUnprocessedCard(processedSet: Set<string>): ProposalCardEntry |
 async function processSingleProposalCard(
   entry: ProposalCardEntry,
   config: ProposalRuntimeConfig
-): Promise<{ status: 'submitted' | 'dry_run' | 'skipped' | 'failed'; error?: string }> {
+): Promise<{
+  status: 'submitted' | 'dry_run' | 'skipped' | 'failed';
+  resolvedCardId?: string;
+  error?: string;
+}> {
   entry.ctaEl.scrollIntoView({ block: 'center' });
   await sleep(350);
   entry.ctaEl.click();
@@ -133,6 +140,7 @@ async function processSingleProposalCard(
       return { status: 'skipped' };
     }
 
+    const uniqueCardId = resolveUniqueCardId(entry.cardId, recipientName);
     const editor = findProposalDialogEditor(dialog);
     if (!editor) {
       return { status: 'failed', error: `Modal editor not found for ${recipientName}` };
@@ -152,8 +160,10 @@ async function processSingleProposalCard(
     }
 
     if (config.dryRun) {
-      console.info(`[ProposalRunner] DRY RUN filled modal for ${recipientName} (${entry.cardId})`);
-      return { status: 'dry_run' };
+      console.info(
+        `[ProposalRunner] DRY RUN filled modal for ${recipientName} (${uniqueCardId})`
+      );
+      return { status: 'dry_run', resolvedCardId: uniqueCardId };
     }
 
     const submitted = await clickProposalSubmitButton(dialog);
@@ -164,7 +174,7 @@ async function processSingleProposalCard(
     const recordResp = (await chrome.runtime.sendMessage({
       type: 'RECORD_SUBMITTED_PROPOSAL',
       proposal: {
-        cardId: entry.cardId,
+        cardId: uniqueCardId,
         clientName: recipientName,
         submittedAt: new Date().toISOString()
       }
@@ -174,9 +184,22 @@ async function processSingleProposalCard(
       console.warn('[ProposalRunner] Submitted on LinkedIn but backend log returned error:', recordResp?.error);
     }
 
-    return { status: 'submitted' };
+    return { status: 'submitted', resolvedCardId: uniqueCardId };
   } finally {
     await closeProposalDialog(dialog);
     await sleep(700);
   }
+}
+
+function resolveUniqueCardId(rawCardId: string, recipientName: string): string {
+  if (!rawCardId.startsWith('fallback-') && rawCardId !== 'content-') {
+    return rawCardId;
+  }
+
+  const nameSlug = recipientName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  const suffix = rawCardId.replace(/^fallback-/, '').slice(0, 32);
+  return `client-${nameSlug || 'lead'}${suffix ? `-${suffix}` : ''}`;
 }

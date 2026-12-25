@@ -8,6 +8,9 @@ export interface ProposalCardEntry {
   ctaEl: HTMLElement;
 }
 
+const SKIP_SNIPPET_PATTERN =
+  /^(submit\s+proposal|send\s+proposal|submit|no\s+thanks|decline|dismiss|message|view\s+profile|show\s+more|load\s+more)$/i;
+
 export async function waitForProposalCardsReady(timeoutMs = 10_000): Promise<void> {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
@@ -22,18 +25,18 @@ export async function waitForProposalCardsReady(timeoutMs = 10_000): Promise<voi
 export function findProposalCardEntries(): ProposalCardEntry[] {
   const entries: ProposalCardEntry[] = [];
   const seenCards = new Set<HTMLElement>();
-  const buttons = Array.from(document.querySelectorAll<HTMLElement>('button, a'));
+  const ctaButtons = Array.from(document.querySelectorAll<HTMLElement>('button, a')).filter(
+    (btn) => {
+      if (!isElementVisible(btn)) return false;
+      const text = (btn.innerText || btn.textContent || '').toLowerCase().trim();
+      return (
+        PROPOSAL_SELECTORS.ctaPhrases.some((phrase) => text.includes(phrase)) || text === 'submit'
+      );
+    }
+  );
 
-  for (const btn of buttons) {
-    if (!isElementVisible(btn)) continue;
-
-    const text = (btn.innerText || btn.textContent || '').toLowerCase().trim();
-    const matchesCta =
-      PROPOSAL_SELECTORS.ctaPhrases.some((phrase) => text.includes(phrase)) || text === 'submit';
-    if (!matchesCta) continue;
-
-    // Walk up to the nearest individual request card so an outer wrapper never collides.
-    const cardEl = btn.closest<HTMLElement>(PROPOSAL_SELECTORS.cardContainer);
+  for (const btn of ctaButtons) {
+    const cardEl = resolveSingleCardContainer(btn, ctaButtons);
     if (!cardEl || seenCards.has(cardEl)) continue;
 
     seenCards.add(cardEl);
@@ -47,14 +50,59 @@ export function findProposalCardEntries(): ProposalCardEntry[] {
   return entries;
 }
 
+/**
+ * Walks upward past small button wrappers to find the outermost single-card container holding
+ * only this card's CTA button (stopping before list containers that wrap multiple requests).
+ */
+export function resolveSingleCardContainer(
+  ctaEl: HTMLElement,
+  allCtaButtons: HTMLElement[]
+): HTMLElement | null {
+  const exactCard = ctaEl.closest<HTMLElement>(
+    '[data-view-name="service-marketplace-request-card"], .service-request-card, .provider-request-card, .requests-list-item'
+  );
+  if (exactCard && countContainedButtons(exactCard, allCtaButtons) === 1) {
+    return exactCard;
+  }
+
+  let best: HTMLElement | null = ctaEl.closest<HTMLElement>('li');
+  if (best && countContainedButtons(best, allCtaButtons) === 1) {
+    return best;
+  }
+
+  best = null;
+  let current = ctaEl.parentElement;
+  while (current && !['MAIN', 'BODY', 'HTML', 'UL', 'OL'].includes(current.tagName)) {
+    const containedCount = countContainedButtons(current, allCtaButtons);
+    if (containedCount > 1) {
+      break;
+    }
+    if (containedCount === 1) {
+      best = current;
+    }
+    current = current.parentElement;
+  }
+
+  return best ?? ctaEl.closest<HTMLElement>(PROPOSAL_SELECTORS.cardContainer);
+}
+
 export function extractProposalCardId(cardEl: HTMLElement): string {
   const attrId =
     cardEl.getAttribute('data-id') ||
     cardEl.getAttribute('data-urn') ||
     cardEl.getAttribute('data-entity-urn') ||
-    cardEl.id;
+    (cardEl.id && !/^ember\d+$/i.test(cardEl.id) ? cardEl.id : '');
   if (attrId?.trim()) {
     return `attr-${attrId.trim()}`;
+  }
+
+  const projectLink = cardEl.querySelector<HTMLAnchorElement>(
+    'a[href*="/service-marketplace/projects/"]'
+  );
+  const projectHref = projectLink?.getAttribute('href')?.trim() ?? '';
+  const projectMatch = projectHref.match(/\/service-marketplace\/projects\/([^/?#]+)/i);
+  if (projectMatch?.[1]) {
+    return `project-${projectMatch[1]}`;
   }
 
   const linkSelectors = [
@@ -66,24 +114,41 @@ export function extractProposalCardId(cardEl: HTMLElement): string {
   for (const selector of linkSelectors) {
     const link = cardEl.querySelector<HTMLAnchorElement>(selector);
     const href = link?.getAttribute('href')?.trim();
-    if (href) {
+    if (href && !href.startsWith('#') && !href.startsWith('javascript:')) {
       return `href-${href.slice(0, 140)}`;
     }
   }
 
-  const snippet = Array.from(cardEl.querySelectorAll<HTMLElement>('span, div, p, h3, h4'))
-    .map((el) => (el.innerText || '').trim())
-    .filter((t) => t.length > 5 && !/submit proposal|send proposal|no thanks/i.test(t))
-    .slice(0, 3)
-    .join('-')
-    .replace(/\s+/g, '_')
-    .slice(0, 100);
-
-  if (snippet) {
-    return `content-${snippet}`;
+  const snippets: string[] = [];
+  for (const el of Array.from(cardEl.querySelectorAll<HTMLElement>('h2, h3, h4, p, span'))) {
+    if (el.closest('button, a[role="button"]')) continue;
+    const text = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
+    if (text.length < 3 || SKIP_SNIPPET_PATTERN.test(text)) continue;
+    if (!snippets.includes(text)) {
+      snippets.push(text);
+    }
+    if (snippets.length >= 3) break;
   }
 
-  return `fallback-${cardEl.textContent?.trim().slice(0, 60).replace(/\s+/g, '_') || 'card'}`;
+  if (snippets.length > 0) {
+    const slug = snippets.join('-').replace(/\s+/g, '_').slice(0, 100);
+    return `content-${slug}`;
+  }
+
+  const rawText = (cardEl.textContent ?? '')
+    .replace(/\b(submit\s+proposal|send\s+proposal|no\s+thanks)\b/gi, '')
+    .trim()
+    .replace(/\s+/g, '_')
+    .slice(0, 60);
+  return `fallback-${rawText || 'card'}`;
+}
+
+function countContainedButtons(container: HTMLElement, buttons: HTMLElement[]): number {
+  let count = 0;
+  for (const btn of buttons) {
+    if (container.contains(btn)) count++;
+  }
+  return count;
 }
 
 export async function loadMoreProposalCards(): Promise<boolean> {
