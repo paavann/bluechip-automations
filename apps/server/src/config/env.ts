@@ -36,6 +36,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   SENT_WATCHER_INTERVAL_MS: z.coerce.number().int().min(15_000).default(90_000),
   DATA_DIR: z.string().default('./data'),
+  RESUMES_ASYNC_CONCURRENCY: z.coerce.number().int().min(1).max(10).default(3),
 
   AI_PROVIDER: z.enum(AI_PROVIDERS).default('openai'),
   AI_MODEL: z.string().default('gpt-4o-mini'),
@@ -96,6 +97,7 @@ export interface AppConfig {
   extensionVersion: string | null;
   port: number;
   sentWatcherIntervalMs: number;
+  asyncConcurrency: number;
   stateFilePath: string;
   ai: AiProviderConfig | null;
   googleOAuth: GoogleOAuthConfig;
@@ -156,6 +158,7 @@ export function loadAppConfig(): AppConfig {
     extensionVersion: readExtensionManifestVersion(monorepoRoot),
     port: parsed.PORT,
     sentWatcherIntervalMs: parsed.SENT_WATCHER_INTERVAL_MS,
+    asyncConcurrency: parsed.RESUMES_ASYNC_CONCURRENCY,
     stateFilePath: path.join(dataDir, 'workflow_state.json'),
     ai,
     googleOAuth: {

@@ -32,7 +32,8 @@ function bootstrap(): void {
     gmailDraftAdapter,
     gmailSentWatcherAdapter: sentWatcherAdapter,
     stateRepository,
-    logger
+    logger,
+    asyncConcurrency: config.asyncConcurrency
   });
 
   const sentWatcher = new SentWatcherService(sentWatcherAdapter, stateRepository, logger);
@@ -62,6 +63,7 @@ function bootstrap(): void {
         port: config.port,
         aiConfigured: Boolean(config.ai),
         aiProvider: config.ai?.provider ?? 'template-fallback',
+        asyncConcurrency: config.asyncConcurrency,
         driveCsv: `${config.driveCsv.folderName}/${config.driveCsv.fileName}`,
         proposalDailyLimit: config.proposals.dailyLimit,
         proposalCheckIntervalMinutes: config.proposals.checkIntervalMinutes,
@@ -73,14 +75,19 @@ function bootstrap(): void {
     sentWatcher.start(config.sentWatcherIntervalMs);
   });
 
-  const shutdown = (): void => {
-    logger.info('Shutting down server');
+  const shutdown = async (): Promise<void> => {
+    logger.info('Shutting down server (draining queued resume tasks)');
     sentWatcher.stop();
+    await resumePipeline.drain();
     server.close(() => process.exit(0));
   };
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => {
+    void shutdown();
+  });
+  process.on('SIGTERM', () => {
+    void shutdown();
+  });
 }
 
 bootstrap();

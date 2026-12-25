@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import {
-  extractCandidateProfileWithAi,
-  generatePersonalizedLinkedInMessageWithAi,
+  extractCandidateWithIntroAi,
   generateResumeCritiqueWithAi,
   type AiProviderConfig
 } from '@bluechip-automations/ai';
@@ -29,29 +28,43 @@ export interface ResumePipelineDeps {
   gmailSentWatcherAdapter?: GmailSentWatcherAdapter;
   stateRepository: StateRepository;
   logger: Logger;
+  asyncConcurrency?: number;
+}
+
+interface QueuedResumeTask {
+  request: ResumeProcessRequest;
+  parsedText: string;
 }
 
 export class ResumePipelineService {
   private readonly deps: ResumePipelineDeps;
+  private readonly asyncConcurrency: number;
+  private readonly inFlightDedupKeys = new Set<string>();
+  private readonly asyncQueue: QueuedResumeTask[] = [];
+  private activeWorkers = 0;
   private csvWriteQueue: Promise<unknown> = Promise.resolve();
 
   constructor(deps: ResumePipelineDeps) {
     this.deps = deps;
+    this.asyncConcurrency = Math.max(1, Math.min(10, deps.asyncConcurrency ?? 3));
   }
 
   async processResume(request: ResumeProcessRequest): Promise<ResumeProcessResponse> {
     const { stateRepository, logger } = this.deps;
 
-    if (await stateRepository.hasProcessedDedupKey(request.dedupKey)) {
+    if (
+      this.inFlightDedupKeys.has(request.dedupKey) ||
+      (await stateRepository.hasProcessedDedupKey(request.dedupKey))
+    ) {
       logger.info({ dedupKey: request.dedupKey }, 'Duplicate resume skipped');
       return {
         success: true,
         status: 'duplicate',
-        message: 'Resume already processed'
+        message: 'Resume already processed or queued'
       };
     }
 
-    // Decode into an in-memory Buffer only; never persist raw PDFs to disk or Drive.
+    // Decode into an in-memory Buffer only; drop PDF bytes immediately after extracting text.
     const buffer = Buffer.from(request.fileBase64, 'base64');
     if (buffer.byteLength === 0) {
       return {
@@ -76,15 +89,86 @@ export class ResumePipelineService {
       };
     }
 
-    const fallbackContact = extractContactFallback(parsed.text);
-    const profile = await extractCandidateProfileWithAi(this.deps.aiConfig, parsed.text, {
-      candidateName: request.candidateName,
-      phone: fallbackContact.phone,
-      email: fallbackContact.email,
-      location: fallbackContact.location,
-      isInternational: fallbackContact.isInternational,
-      yearsExperience: fallbackContact.yearsExperience
-    });
+    this.inFlightDedupKeys.add(request.dedupKey);
+
+    if (request.async) {
+      this.asyncQueue.push({
+        request: { ...request, fileBase64: '' },
+        parsedText: parsed.text
+      });
+      this.pumpAsyncQueue();
+      logger.info(
+        {
+          candidateName: request.candidateName,
+          queuedCount: this.asyncQueue.length,
+          activeWorkers: this.activeWorkers
+        },
+        'Queued resume for async background processing'
+      );
+      return {
+        success: true,
+        status: 'queued',
+        message: 'Resume accepted and queued for background processing'
+      };
+    }
+
+    try {
+      return await this.executeParsedResume(request, parsed.text);
+    } finally {
+      this.inFlightDedupKeys.delete(request.dedupKey);
+    }
+  }
+
+  async drain(timeoutMs = 15_000): Promise<void> {
+    const startedAt = Date.now();
+    while (
+      (this.activeWorkers > 0 || this.asyncQueue.length > 0) &&
+      Date.now() - startedAt < timeoutMs
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+
+  private pumpAsyncQueue(): void {
+    while (this.activeWorkers < this.asyncConcurrency && this.asyncQueue.length > 0) {
+      const task = this.asyncQueue.shift();
+      if (!task) return;
+
+      this.activeWorkers++;
+      void this.executeParsedResume(task.request, task.parsedText)
+        .catch((err) => {
+          this.deps.logger.error(
+            { candidateName: task.request.candidateName, err },
+            'Queued background resume processing failed'
+          );
+        })
+        .finally(() => {
+          this.inFlightDedupKeys.delete(task.request.dedupKey);
+          this.activeWorkers--;
+          this.pumpAsyncQueue();
+        });
+    }
+  }
+
+  private async executeParsedResume(
+    request: ResumeProcessRequest,
+    parsedText: string
+  ): Promise<ResumeProcessResponse> {
+    const { stateRepository, logger } = this.deps;
+    const fallbackContact = extractContactFallback(parsedText);
+
+    const { profile, personalizedMessage } = await extractCandidateWithIntroAi(
+      this.deps.aiConfig,
+      parsedText,
+      {
+        candidateName: request.candidateName,
+        phone: fallbackContact.phone,
+        email: fallbackContact.email,
+        location: fallbackContact.location,
+        isInternational: fallbackContact.isInternational,
+        yearsExperience: fallbackContact.yearsExperience
+      }
+    );
 
     const priorEmail = this.deps.gmailSentWatcherAdapter
       ? await this.deps.gmailSentWatcherAdapter.hasAlreadyEmailedCandidate(
@@ -142,8 +226,7 @@ export class ResumePipelineService {
       };
     }
 
-    // Run AI critique and LinkedIn message sequentially so rate-limited providers avoid 429 bursts.
-    const critiqueResult = await generateResumeCritiqueWithAi(this.deps.aiConfig, parsed.text, {
+    const critiqueResult = await generateResumeCritiqueWithAi(this.deps.aiConfig, parsedText, {
       profile,
       fileName: request.fileName
     });
@@ -158,18 +241,12 @@ export class ResumePipelineService {
       );
     }
 
-    const personalizedMessage = await generatePersonalizedLinkedInMessageWithAi(
-      this.deps.aiConfig,
-      parsed.text,
-      profile
-    );
-
     const pricing = calculatePricing(profile.yearsExperience, {
       isInternational: profile.isInternational,
       location: profile.location
     });
 
-    // Serialize Drive CSV read-modify-write calls so concurrent uploads never clobber rows.
+    // Serialize Drive CSV read-modify-write calls so concurrent workers never clobber rows.
     const csvOutcome = await this.enqueueCsvWrite(async () => {
       return await this.deps.driveCsvAdapter.appendCandidateRow({
         name: profile.name,

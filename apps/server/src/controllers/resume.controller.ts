@@ -12,7 +12,8 @@ const processResumeBodySchema = z.object({
   fileBase64: z.string().min(1),
   source: z.literal('linkedin-extension'),
   capturedAt: z.string().min(1),
-  skipNotify: z.boolean().optional()
+  skipNotify: z.boolean().optional(),
+  async: z.boolean().optional()
 });
 
 export class ResumeController {
@@ -35,7 +36,8 @@ export class ResumeController {
     }
 
     const result = await this.pipeline.processResume(parsed.data);
-    const httpStatus = result.status === 'error' ? 500 : 200;
+    const httpStatus =
+      result.status === 'error' ? 500 : result.status === 'queued' ? 202 : 200;
     res.status(httpStatus).json(result);
   };
 

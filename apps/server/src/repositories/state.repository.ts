@@ -204,7 +204,7 @@ export class JsonStateRepository implements StateRepository {
     if (!job) return false;
 
     job.status = status;
-    if (patch?.startedAt !== undefined) job.startedAt = patch.startedAt;
+    if (patch?.startedAt !== undefined && !job.startedAt) job.startedAt = patch.startedAt;
     if (patch?.completedAt !== undefined) job.completedAt = patch.completedAt;
     if (patch?.scannedThreads !== undefined) job.scannedThreads = patch.scannedThreads;
     if (patch?.capturedCount !== undefined) job.capturedCount = patch.capturedCount;
