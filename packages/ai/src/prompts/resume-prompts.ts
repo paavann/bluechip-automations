@@ -7,6 +7,7 @@ Given raw text from a candidate resume, extract:
 - isInternational: true ONLY if the candidate is currently based outside India (based on current location or non-+91 phone country code); false if in India or unclear.
 - yearsExperience: Total integer years of full-time professional work experience (0 if student, fresher, intern-only, or unclear).
 - coreAim: A concise 4-10 word phrase describing what target role, domain, or career path the candidate is aiming for (or null if genuinely unclear).
+- linkedinIntro: ONE crisp plain-text sentence (12-25 words max) for a LinkedIn DM sent after emailing them their review, grounded in their role/years and main positioning gap (e.g., "I reviewed your resume for backend engineering — your core delivery experience is strong, though your measurable impact needs sharper positioning."). No greeting ("Hi..."), no links, no sign-off.
 
 Return strictly accurate values from the resume text without inventing contact details.`;
 

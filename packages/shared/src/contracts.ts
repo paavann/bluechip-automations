@@ -12,6 +12,7 @@ export interface ResumeProcessRequest {
   source: 'linkedin-extension';
   capturedAt: string;
   skipNotify?: boolean;
+  async?: boolean;
 }
 
 export interface ExtractedCandidateProfile {
@@ -24,7 +25,7 @@ export interface ExtractedCandidateProfile {
   coreAim: string | null;
 }
 
-export type ResumeProcessStatus = 'processed' | 'duplicate' | 'unreadable' | 'error';
+export type ResumeProcessStatus = 'processed' | 'queued' | 'duplicate' | 'unreadable' | 'error';
 
 export interface ResumeProcessResponse {
   success: boolean;
@@ -66,6 +67,7 @@ export interface CapturedResumeCandidate {
   fileBase64: string;
   capturedAt: string;
   skipNotify?: boolean;
+  async?: boolean;
 }
 
 export type CandidateWorkflowStatus =

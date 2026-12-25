@@ -9,10 +9,19 @@ const LEGACY_HEADER_PREFIX = 'name,phone,email,capturedat';
 export class DriveCsvAdapter {
   private readonly oauthConfig: GoogleOAuthConfig;
   private readonly csvConfig: DriveCsvConfig;
+  private cachedFolderId: string | null = null;
+  private cachedFileId: string | null = null;
+  private cachedLines: string[] | null = null;
 
   constructor(oauthConfig: GoogleOAuthConfig, csvConfig: DriveCsvConfig) {
     this.oauthConfig = oauthConfig;
     this.csvConfig = csvConfig;
+  }
+
+  invalidateCache(): void {
+    this.cachedFolderId = null;
+    this.cachedFileId = null;
+    this.cachedLines = null;
   }
 
   async appendCandidateRow(
@@ -26,42 +35,76 @@ export class DriveCsvAdapter {
     const drive = google.drive({ version: 'v3', auth });
 
     try {
-      const folderId = await this.findOrCreateFolder(drive, this.csvConfig.folderName);
-      const existingFileId = await this.findCsvFile(drive, this.csvConfig.fileName, folderId);
+      return await this.appendCandidateRowWithDrive(drive, row, true);
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Google Drive CSV update failed'
+      };
+    }
+  }
 
-      if (!existingFileId) {
-        const initialContent = `${CSV_HEADER}\n${formatCsvRow(row)}\n`;
-        const created = await drive.files.create({
-          requestBody: {
-            name: this.csvConfig.fileName,
-            parents: [folderId],
-            mimeType: 'text/csv'
-          },
-          media: {
-            mimeType: 'text/csv',
-            body: Readable.from([initialContent])
-          },
-          fields: 'id'
-        });
+  private async appendCandidateRowWithDrive(
+    drive: ReturnType<typeof google.drive>,
+    row: CandidateCsvRow,
+    allowCacheRetry: boolean
+  ): Promise<{ success: boolean; fileId?: string; skippedDuplicate?: boolean; error?: string }> {
+    const folderId =
+      this.cachedFolderId ?? (await this.findOrCreateFolder(drive, this.csvConfig.folderName));
+    this.cachedFolderId = folderId;
 
-        return { success: true, fileId: created.data.id ?? undefined };
+    const existingFileId =
+      this.cachedFileId ?? (await this.findCsvFile(drive, this.csvConfig.fileName, folderId));
+    this.cachedFileId = existingFileId;
+
+    if (!existingFileId) {
+      const initialLines = [CSV_HEADER, formatCsvRow(row)];
+      const initialContent = `${initialLines.join('\n')}\n`;
+      const created = await drive.files.create({
+        requestBody: {
+          name: this.csvConfig.fileName,
+          parents: [folderId],
+          mimeType: 'text/csv'
+        },
+        media: {
+          mimeType: 'text/csv',
+          body: Readable.from([initialContent])
+        },
+        fields: 'id'
+      });
+
+      this.cachedFileId = created.data.id ?? null;
+      this.cachedLines = initialLines;
+      return { success: true, fileId: created.data.id ?? undefined };
+    }
+
+    let lines = this.cachedLines;
+    if (!lines) {
+      try {
+        const existingRes = await drive.files.get(
+          { fileId: existingFileId, alt: 'media' },
+          { responseType: 'text' }
+        );
+        const currentCsv = typeof existingRes.data === 'string' ? existingRes.data : CSV_HEADER;
+        lines = normalizeExistingCsvLines(currentCsv);
+        this.cachedLines = lines;
+      } catch (err) {
+        if (allowCacheRetry && isDriveNotFoundError(err)) {
+          this.invalidateCache();
+          return await this.appendCandidateRowWithDrive(drive, row, false);
+        }
+        throw err;
       }
+    }
 
-      const existingRes = await drive.files.get(
-        { fileId: existingFileId, alt: 'media' },
-        { responseType: 'text' }
-      );
+    if (hasDuplicateRow(lines, row)) {
+      return { success: true, fileId: existingFileId, skippedDuplicate: true };
+    }
 
-      const currentCsv = typeof existingRes.data === 'string' ? existingRes.data : CSV_HEADER;
-      const lines = normalizeExistingCsvLines(currentCsv);
+    const updatedLines = [...lines, formatCsvRow(row)];
+    const updatedCsv = `${updatedLines.join('\n')}\n`;
 
-      if (hasDuplicateRow(lines, row)) {
-        return { success: true, fileId: existingFileId, skippedDuplicate: true };
-      }
-
-      lines.push(formatCsvRow(row));
-      const updatedCsv = `${lines.join('\n')}\n`;
-
+    try {
       await drive.files.update({
         fileId: existingFileId,
         media: {
@@ -69,14 +112,16 @@ export class DriveCsvAdapter {
           body: Readable.from([updatedCsv])
         }
       });
-
-      return { success: true, fileId: existingFileId };
     } catch (err) {
-      return {
-        success: false,
-        error: err instanceof Error ? err.message : 'Google Drive CSV update failed'
-      };
+      if (allowCacheRetry && isDriveNotFoundError(err)) {
+        this.invalidateCache();
+        return await this.appendCandidateRowWithDrive(drive, row, false);
+      }
+      throw err;
     }
+
+    this.cachedLines = updatedLines;
+    return { success: true, fileId: existingFileId };
   }
 
   /**
@@ -119,6 +164,7 @@ export class DriveCsvAdapter {
         deletedFileIds.push(file.id);
       }
 
+      this.invalidateCache();
       return { success: true, deletedFileIds };
     } catch (err) {
       return {
@@ -238,6 +284,12 @@ function escapeCsvCell(value: string): string {
 
 function escapeDriveQueryValue(value: string): string {
   return value.replace(/'/g, "\\'");
+}
+
+function isDriveNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const record = err as { code?: unknown; status?: unknown; response?: { status?: unknown } };
+  return record.code === 404 || record.status === 404 || record.response?.status === 404;
 }
 
 function hasDuplicateRow(lines: string[], row: CandidateCsvRow): boolean {

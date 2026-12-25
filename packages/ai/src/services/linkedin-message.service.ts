@@ -63,7 +63,7 @@ export async function generatePersonalizedLinkedInMessageWithAi(
   }
 }
 
-function sanitizeAiIntro(raw: string): string {
+export function sanitizeAiIntro(raw: string): string {
   const withoutThinking = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   const lines = withoutThinking
     .replace(/\r\n/g, '\n')
