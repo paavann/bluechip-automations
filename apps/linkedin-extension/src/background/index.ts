@@ -6,6 +6,7 @@ import {
   BACKEND_TASK_ALARM_NAME,
   DEBOUNCE_ALARM_NAME,
   POLL_ALARM_NAME,
+  PROPOSAL_ALARM_NAME,
   ensurePollAlarmExists,
   scheduleNextPollAlarm
 } from './services/alarm.service.js';
@@ -13,7 +14,11 @@ import {
   handleDownloadChanged,
   handleDownloadCreated
 } from './services/download.service.js';
-import { runQueuedBackendTasks, runScan } from './services/scan.service.js';
+import {
+  runProposalsOnSchedule,
+  runQueuedBackendTasks,
+  runScan
+} from './services/scan.service.js';
 import {
   ensureMessagingTabReady,
   keepTabAwake,
@@ -51,6 +56,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     await runScan('activity');
   } else if (alarm.name === BACKEND_TASK_ALARM_NAME) {
     await runQueuedBackendTasks();
+  } else if (alarm.name === PROPOSAL_ALARM_NAME) {
+    await runProposalsOnSchedule();
   }
 });
 

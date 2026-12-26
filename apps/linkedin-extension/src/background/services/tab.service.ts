@@ -151,6 +151,8 @@ export async function openServiceMarketplaceTab(): Promise<OpenedTabResult | nul
     return null;
   }
 
+  // Give freshly opened/reloaded background tabs extra time to hydrate Service Marketplace components.
+  await sleep(1800);
   return { tab, createdByExtension };
 }
 

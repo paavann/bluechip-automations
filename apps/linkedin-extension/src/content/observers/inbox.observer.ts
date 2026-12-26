@@ -1,7 +1,13 @@
 import type { ExtensionMessage } from '../../shared/types.js';
 import { LINKEDIN_SELECTORS } from '../dom/selectors.js';
 
+const ACTIVITY_THROTTLE_MS = 60_000;
+const POST_SCAN_COOLDOWN_MS = 15_000;
+
 export function startInboxObserver(shouldIgnoreMutations: () => boolean): void {
+  let lastSentAt = 0;
+  let ignoreUntil = 0;
+
   const attach = (): boolean => {
     if (!chrome.runtime?.id) return true;
 
@@ -13,8 +19,17 @@ export function startInboxObserver(shouldIgnoreMutations: () => boolean): void {
         observer.disconnect();
         return;
       }
-      if (shouldIgnoreMutations()) return;
 
+      const now = Date.now();
+      if (shouldIgnoreMutations()) {
+        ignoreUntil = now + POST_SCAN_COOLDOWN_MS;
+        return;
+      }
+      if (now < ignoreUntil || now - lastSentAt < ACTIVITY_THROTTLE_MS) {
+        return;
+      }
+
+      lastSentAt = now;
       try {
         void chrome.runtime
           .sendMessage({ type: 'CONVERSATION_LIST_ACTIVITY' } satisfies ExtensionMessage)

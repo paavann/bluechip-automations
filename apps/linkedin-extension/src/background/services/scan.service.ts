@@ -20,7 +20,11 @@ import {
   reloadIfBackendUpdatedExtension
 } from './backend.service.js';
 import { dispatchPendingNotifications } from './notification.service.js';
-import { dispatchDueProposalFollowups, runStep7Proposals } from './proposal.service.js';
+import {
+  dispatchDueProposalFollowups,
+  runStep7Proposals,
+  type ProposalTrigger
+} from './proposal.service.js';
 import {
   ensureMessagingTabReady,
   pauseForAuthWall,
@@ -31,16 +35,23 @@ import {
 export type ScanTrigger = 'alarm' | 'manual' | 'activity';
 
 const WORKER_KEEPALIVE_INTERVAL_MS = 20_000;
+const ACTIVITY_SCAN_COOLDOWN_MS = 60_000;
+const MEANINGFUL_STATUS_RETENTION_MS = 30 * 60_000;
+const LAST_MESSAGING_SCAN_SESSION_KEY = 'lastMessagingScanMs';
 
 export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null> {
   const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
 
   if (trigger !== 'manual' && !settings.enabled) return null;
   if (state.pausedReason) return null;
+  if (trigger === 'activity' && !(await isActivityScanCooldownElapsed())) return null;
   if (await isScanLocked()) return null;
 
   await setScanLocked(true);
   try {
+    if (trigger === 'activity') {
+      await recordMessagingScanTimestamp();
+    }
     // Small randomized pre-scan jitter on background alarms so requests don't fire on an exact tick.
     if (trigger === 'alarm') {
       await sleep(randomDelayMs(1000, 12_000));
@@ -110,15 +121,11 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
       return null;
     }
 
+    const nowIso = new Date().toISOString();
     await updateRuntimeState((curr) => ({
       ...curr,
-      lastScanAt: new Date().toISOString(),
-      lastResult: formatScanResult(summary, notifiedCount, followupCount)
+      ...resolveNextScanStatus(curr, trigger, summary, notifiedCount, followupCount, nowIso)
     }));
-
-    if (trigger === 'alarm') {
-      await runStep7Proposals('alarm');
-    }
 
     return summary;
   } finally {
@@ -128,17 +135,84 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
 }
 
 export async function runProposalsManually(): Promise<ProposalBatchSummary | null> {
-  const state = await getRuntimeState();
+  return await executeProposalsWithLock('manual');
+}
+
+export async function runProposalsOnSchedule(): Promise<ProposalBatchSummary | null> {
+  return await executeProposalsWithLock('alarm');
+}
+
+async function executeProposalsWithLock(
+  trigger: ProposalTrigger
+): Promise<ProposalBatchSummary | null> {
+  const [settings, state] = await Promise.all([getSettings(), getRuntimeState()]);
+  if (trigger !== 'manual' && (!settings.enabled || !settings.autoSubmitProposals)) {
+    return null;
+  }
   if (state.pausedReason) return null;
   if (await isScanLocked()) return null;
 
-  await setScanLocked(true);
+  await setScanLocked(true, LONG_TASK_LOCK_TTL_MS);
   try {
-    return await runStep7Proposals('manual');
+    if (await reloadIfBackendUpdatedExtension(settings.serverUrl)) {
+      return null;
+    }
+    return await withWorkerKeepaliveAndLock(LONG_TASK_LOCK_TTL_MS, () =>
+      runStep7Proposals(trigger)
+    );
   } finally {
     await setScanLocked(false);
     await refreshBadge();
   }
+}
+
+async function isActivityScanCooldownElapsed(nowMs = Date.now()): Promise<boolean> {
+  const stored = await chrome.storage.session.get({ [LAST_MESSAGING_SCAN_SESSION_KEY]: 0 });
+  const lastMs = Number(stored[LAST_MESSAGING_SCAN_SESSION_KEY] ?? 0);
+  return !Number.isFinite(lastMs) || nowMs - lastMs >= ACTIVITY_SCAN_COOLDOWN_MS;
+}
+
+async function recordMessagingScanTimestamp(nowMs = Date.now()): Promise<void> {
+  await chrome.storage.session.set({ [LAST_MESSAGING_SCAN_SESSION_KEY]: nowMs }).catch(() => undefined);
+}
+
+function resolveNextScanStatus(
+  curr: { lastResult: string; lastScanAt: string | null },
+  trigger: ScanTrigger,
+  summary: ScanSummary,
+  notifiedCount: number,
+  followupCount: number,
+  nowIso: string
+): { lastScanAt: string; lastResult: string } {
+  const formatted = formatScanResult(summary, notifiedCount, followupCount);
+  const hadInboxWork =
+    summary.capturedCount > 0 ||
+    (summary.failedCount ?? 0) > 0 ||
+    notifiedCount > 0 ||
+    followupCount > 0;
+
+  if (trigger !== 'manual' && !hadInboxWork && isRecentHighlightResult(curr.lastResult, curr.lastScanAt)) {
+    return {
+      lastScanAt: curr.lastScanAt ?? nowIso,
+      lastResult: curr.lastResult
+    };
+  }
+
+  return {
+    lastScanAt: nowIso,
+    lastResult: formatted
+  };
+}
+
+function isRecentHighlightResult(lastResult: string, lastScanAt: string | null): boolean {
+  if (!lastScanAt) return false;
+  const parsed = Date.parse(lastScanAt);
+  if (Number.isNaN(parsed) || Date.now() - parsed >= MEANINGFUL_STATUS_RETENTION_MS) {
+    return false;
+  }
+  return /\b(failed|Sent\s+\d+|Dry-run|Captured\s+\d+|Notified\s+\d+|followed up\s+\d+|Backfill)\b/i.test(
+    lastResult
+  );
 }
 
 /**
