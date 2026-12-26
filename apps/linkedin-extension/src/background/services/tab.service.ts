@@ -85,6 +85,28 @@ export async function keepTabAwake(tab: chrome.tabs.Tab): Promise<void> {
   await chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => undefined);
 }
 
+/**
+ * Navigates an existing LinkedIn tab to a specific URL (such as a canonical thread URL)
+ * and waits for document load plus initial SPA hydration.
+ */
+export async function navigateTabToUrl(
+  tabId: number,
+  targetUrl: string
+): Promise<chrome.tabs.Tab | null> {
+  await chrome.tabs.update(tabId, { url: targetUrl });
+  const tab = await waitForTabComplete(tabId);
+  if (!tab?.id) return null;
+
+  if (tab.url && LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(tab.url)) {
+    await pauseForAuthWall('LinkedIn requires login or security checkpoint verification.');
+    return null;
+  }
+
+  await keepTabAwake(tab);
+  await sleep(1200);
+  return tab;
+}
+
 export interface OpenedTabResult {
   tab: chrome.tabs.Tab;
   createdByExtension: boolean;

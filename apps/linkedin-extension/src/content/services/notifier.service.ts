@@ -2,6 +2,7 @@ import {
   LINKEDIN_URLS,
   PROPOSAL_DEFAULTS,
   buildLinkedInFollowupMessage,
+  buildLinkedInThreadUrl,
   type LinkedInNotificationJob,
   type NotificationAckRequest
 } from '@bluechip-automations/shared';
@@ -16,17 +17,28 @@ import { inspectActiveThreadMessages } from '../dom/thread-messages.reader.js';
 import {
   findConversationThread,
   openConversationThread,
-  verifyActiveThreadForCandidate
+  verifyActiveThreadForCandidate,
+  waitForDirectThreadReady
 } from '../dom/thread.reader.js';
 
 export type NotificationProgressCallback = (
   result: NotificationAckRequest
 ) => void | Promise<void>;
 
+export interface NotificationDispatchOptions {
+  directOnly?: boolean;
+}
+
+type NotificationJobAttempt =
+  | { kind: 'ack'; result: NotificationAckRequest }
+  | { kind: 'not_found' }
+  | { kind: 'needs_direct_url' };
+
 export async function dispatchLinkedInNotifications(
   jobs: LinkedInNotificationJob[],
   senderName: string = PROPOSAL_DEFAULTS.SENDER_NAME,
-  onJobResult?: NotificationProgressCallback
+  onJobResult?: NotificationProgressCallback,
+  options: NotificationDispatchOptions = {}
 ): Promise<NotificationDispatchSummary> {
   if (LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(window.location.href)) {
     return {
@@ -36,16 +48,31 @@ export async function dispatchLinkedInNotifications(
   }
 
   const results: NotificationAckRequest[] = [];
+  const directFallbackJobs: LinkedInNotificationJob[] = [];
+
+  if (options.directOnly) {
+    for (const job of jobs) {
+      const result = await processDirectUrlNotificationJob(job, senderName);
+      results.push(result);
+      await onJobResult?.(result);
+    }
+    return { results };
+  }
+
   const unresolved: LinkedInNotificationJob[] = [];
 
   for (const job of jobs) {
-    const outcome = await processSingleNotificationJob(job, senderName);
-    if (outcome === 'not_found') {
+    const attempt = await processSidebarNotificationJob(job, senderName);
+    if (attempt.kind === 'not_found') {
       unresolved.push(job);
       continue;
     }
-    results.push(outcome);
-    await onJobResult?.(outcome);
+    if (attempt.kind === 'needs_direct_url') {
+      directFallbackJobs.push(job);
+      continue;
+    }
+    results.push(attempt.result);
+    await onJobResult?.(attempt.result);
   }
 
   // Candidate backfill threads are typically already read, so if LinkedIn's Unread filter
@@ -54,41 +81,87 @@ export async function dispatchLinkedInNotifications(
     const restoreFilter = await temporarilyClearUnreadFilter();
     try {
       for (const job of unresolved) {
-        const outcome = await processSingleNotificationJob(job, senderName);
-        const finalOutcome: NotificationAckRequest =
-          outcome === 'not_found'
-            ? {
-                id: job.id,
-                status: 'failed',
-                error: 'Conversation not found in loaded LinkedIn inbox'
-              }
-            : outcome;
-        results.push(finalOutcome);
-        await onJobResult?.(finalOutcome);
+        const attempt = await processSidebarNotificationJob(job, senderName);
+        if (attempt.kind === 'needs_direct_url') {
+          directFallbackJobs.push(job);
+          continue;
+        }
+        if (attempt.kind === 'not_found') {
+          if (buildLinkedInThreadUrl(job.threadId)) {
+            directFallbackJobs.push(job);
+            continue;
+          }
+          const failedOutcome: NotificationAckRequest = {
+            id: job.id,
+            status: 'failed',
+            error: 'Conversation not found in loaded LinkedIn inbox'
+          };
+          results.push(failedOutcome);
+          await onJobResult?.(failedOutcome);
+          continue;
+        }
+        results.push(attempt.result);
+        await onJobResult?.(attempt.result);
       }
     } finally {
       if (restoreFilter) await restoreFilter();
     }
   }
 
-  return { results };
+  return {
+    results,
+    ...(directFallbackJobs.length > 0 ? { directFallbackJobs } : {})
+  };
 }
 
-async function processSingleNotificationJob(
+async function processSidebarNotificationJob(
   job: LinkedInNotificationJob,
   senderName: string
-): Promise<NotificationAckRequest | 'not_found'> {
+): Promise<NotificationJobAttempt> {
   const threadEl = await findConversationThread(job.candidateName, job.threadId);
   if (!threadEl) {
-    return 'not_found';
+    return { kind: 'not_found' };
   }
 
   const opened = await openConversationThread(threadEl, job.candidateName);
   const verification = verifyActiveThreadForCandidate(job.candidateName, job.threadId);
   if (!opened || !verification.ok) {
+    // If clicking a name match opened a different thread (e.g., two candidates with the same
+    // name) and we have a canonical URL thread ID, defer to direct thread-URL navigation.
+    if (buildLinkedInThreadUrl(job.threadId)) {
+      console.info(
+        `[ResumeWatcher] ${job.candidateName}: deferring to canonical thread URL ${job.threadId}`
+      );
+      return { kind: 'needs_direct_url' };
+    }
+
     const reason =
       verification.reason ??
       `Could not verify active LinkedIn conversation for "${job.candidateName}"`;
+    console.warn(`[ResumeWatcher] ${reason}; skipping DM`);
+    return {
+      kind: 'ack',
+      result: {
+        id: job.id,
+        status: 'failed',
+        error: `Refused to notify: ${reason}`
+      }
+    };
+  }
+
+  const result = await verifyAndSendNotificationInActivePane(job, senderName);
+  return { kind: 'ack', result };
+}
+
+async function processDirectUrlNotificationJob(
+  job: LinkedInNotificationJob,
+  senderName: string
+): Promise<NotificationAckRequest> {
+  const verification = await waitForDirectThreadReady(job.candidateName, job.threadId);
+  if (!verification.ok) {
+    const reason =
+      verification.reason ??
+      `Direct thread navigation could not verify LinkedIn conversation for "${job.candidateName}"`;
     console.warn(`[ResumeWatcher] ${reason}; skipping DM`);
     return {
       id: job.id,
@@ -97,6 +170,13 @@ async function processSingleNotificationJob(
     };
   }
 
+  return await verifyAndSendNotificationInActivePane(job, senderName);
+}
+
+async function verifyAndSendNotificationInActivePane(
+  job: LinkedInNotificationJob,
+  senderName: string
+): Promise<NotificationAckRequest> {
   const inspection = inspectActiveThreadMessages(senderName);
   if (inspection.hasEmailNotificationAlreadySent) {
     console.info(

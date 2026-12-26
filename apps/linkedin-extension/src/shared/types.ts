@@ -70,6 +70,7 @@ export interface PopupStateResponse {
 
 export interface NotificationDispatchSummary {
   results: NotificationAckRequest[];
+  directFallbackJobs?: LinkedInNotificationJob[];
   pausedReason?: string | null;
   busy?: boolean;
 }
@@ -131,7 +132,12 @@ export type ExtensionMessage =
       remainingTodayCount: number;
       config: ProposalRuntimeConfig;
     }
-  | { type: 'SEND_LINKEDIN_NOTIFICATIONS'; jobs: LinkedInNotificationJob[]; senderName?: string }
+  | {
+      type: 'SEND_LINKEDIN_NOTIFICATIONS';
+      jobs: LinkedInNotificationJob[];
+      senderName?: string;
+      directOnly?: boolean;
+    }
   | { type: 'SEND_PROPOSAL_FOLLOWUPS'; followups: PendingFollowupJob[]; senderName: string }
   | { type: 'FETCH_BLOB_URL'; url: string }
   | { type: 'WAIT_CAPTURED_DOWNLOAD'; timeoutMs?: number }

@@ -55,7 +55,8 @@ if (!globalScope[WATCHER_INIT_KEY]) {
                     result
                   } satisfies ExtensionMessage)
                   .catch(() => undefined);
-              }
+              },
+              { directOnly: message.directOnly }
             );
             sendResponse(summary);
           } finally {
