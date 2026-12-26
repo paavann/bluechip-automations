@@ -1,34 +1,79 @@
-import { isValidProposalRecipientName } from '@bluechip-automations/shared';
+import { LINKEDIN_URLS, isValidProposalRecipientName } from '@bluechip-automations/shared';
 import { sleep } from '../../shared/timing.js';
 import { findVisibleElement, isElementVisible } from './editor.helper.js';
 import { PROPOSAL_SELECTORS } from './proposal.selectors.js';
 
 const SUBMIT_CTA_WORDS = ['send proposal', 'submit proposal', 'send', 'submit', 'confirm', 'continue'];
 const CANCEL_CTA_PATTERN = /cancel|close|discard|dismiss/;
+const EXCLUDED_DIALOG_ANCESTOR_SELECTOR =
+  '.msg-overlay-list-bubble, .msg-overlay-container, aside, nav, header';
+const TIMESTAMP_NAME_LINE_PATTERN =
+  /^\s*([^\n·•]{2,60}?)\s*[·•]\s*(?:\d+\s*(?:s|m|h|d|w|mo|yr)s?\s*ago|just\s*now|now)\b/i;
+const INLINE_TIMESTAMP_NAME_PATTERN =
+  /([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'.-]*(?:\s+[A-Za-zÀ-ÿ'.-]+){0,3})\s*[·•]\s*(?:\d+\s*(?:s|m|h|d|w|mo|yr)s?\s*ago|just\s*now|now)\b/i;
 
 export async function waitForProposalDialog(timeoutMs = 5500): Promise<HTMLElement | null> {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
-    const dialog = findVisibleElement(PROPOSAL_SELECTORS.dialogs);
+    const dialog = findVisibleProposalDialog();
     if (dialog) return dialog;
     await sleep(250);
   }
   return null;
 }
 
+function findVisibleProposalDialog(): HTMLElement | null {
+  for (const selector of PROPOSAL_SELECTORS.dialogs) {
+    const matches = Array.from(document.querySelectorAll<HTMLElement>(selector));
+    for (const el of matches) {
+      if (!isElementVisible(el)) continue;
+      if (el.closest(EXCLUDED_DIALOG_ANCESTOR_SELECTOR)) continue;
+      return el;
+    }
+  }
+  return null;
+}
+
 export function findProposalDialogEditor(dialog: HTMLElement): HTMLElement | null {
-  return (
-    findVisibleElement(PROPOSAL_SELECTORS.modalEditors, dialog) ??
-    findVisibleElement(PROPOSAL_SELECTORS.modalEditors, document)
-  );
+  return findVisibleElement(PROPOSAL_SELECTORS.modalEditors, dialog);
+}
+
+export async function waitForProposalDialogEditor(
+  dialog: HTMLElement,
+  timeoutMs = 3000
+): Promise<HTMLElement | null> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const editor = findProposalDialogEditor(dialog);
+    if (editor) return editor;
+    if (!dialog.isConnected || !isElementVisible(dialog)) return null;
+    await sleep(250);
+  }
+  return null;
+}
+
+export async function waitForRecipientName(
+  dialog: HTMLElement,
+  cardEl: HTMLElement,
+  senderName: string,
+  timeoutMs = 2500
+): Promise<string | null> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const fromDialog = detectRecipientNameFromDialog(dialog, senderName);
+    if (fromDialog) return fromDialog;
+    if (!dialog.isConnected || !isElementVisible(dialog)) break;
+    await sleep(250);
+  }
+  return detectRecipientNameFromDialog(cardEl, senderName);
 }
 
 /**
- * Extracts and validates the recipient's name from inside the active Service Marketplace dialog
- * using the layered strategies from the original Step 7 script, scoped cleanly to `dialog`.
+ * Extracts and validates the requester's name from a Service Marketplace dialog or card
+ * across LinkedIn DOM variants (timestamp line, creator links, /in/ links, headings, text nodes).
  */
 export function detectRecipientNameFromDialog(
-  dialog: HTMLElement,
+  root: HTMLElement,
   senderName: string
 ): string | null {
   const validate = (raw: string | null | undefined, allowSingleWord = false): string | null => {
@@ -37,35 +82,49 @@ export function detectRecipientNameFromDialog(
     return isValidProposalRecipientName(cleaned, { allowSingleWord, senderName }) ? cleaned : null;
   };
 
-  // Strategy 1: Timestamp line ("FirstName LastName · Xh ago").
-  for (const el of Array.from(dialog.querySelectorAll<HTMLElement>('*'))) {
-    const text = (el.innerText || el.textContent || '').trim();
-    const match = text.match(/([A-Z][A-Za-zÀ-ÿ]*(?:\s+[A-Z][A-Za-zÀ-ÿ'.-]*){1,2})\s*·\s*(\d+[hdw]\s*ago|now)/);
-    const valid = validate(match?.[1]);
-    if (valid) return valid;
+  // Strategy 1: Timestamp line ("FirstName LastName · Xm/Xh/Xd ago").
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>('*'))) {
+    const rawText = el.innerText || el.textContent || '';
+    if (!rawText.includes('ago') && !rawText.includes('now')) continue;
+    for (const line of rawText.split('\n')) {
+      const lineMatch =
+        line.match(TIMESTAMP_NAME_LINE_PATTERN) ?? line.match(INLINE_TIMESTAMP_NAME_PATTERN);
+      const valid = validate(lineMatch?.[1], true);
+      if (valid) return valid;
+    }
   }
 
   // Strategy 2: Creator data-test attributes on detail links.
   for (const sel of [PROPOSAL_SELECTORS.creatorTitleLink, PROPOSAL_SELECTORS.creatorProfileImageLink]) {
-    const el = dialog.querySelector<HTMLElement>(sel);
-    const valid = validate(el?.getAttribute('title') || el?.innerText);
+    const el = root.querySelector<HTMLElement>(sel);
+    const imgAlt = el?.querySelector<HTMLImageElement>('img')?.getAttribute('alt');
+    const valid =
+      validate(el?.getAttribute('title'), true) ??
+      validate(el?.getAttribute('aria-label'), true) ??
+      validate(el?.innerText, true) ??
+      validate(imgAlt, true);
     if (valid) return valid;
   }
 
-  // Strategy 3: /in/ profile anchors inside dialog.
-  for (const link of Array.from(dialog.querySelectorAll<HTMLElement>(PROPOSAL_SELECTORS.profileLinks))) {
-    const valid = validate(link.innerText) ?? validate(link.getAttribute('title'));
+  // Strategy 3: /in/ profile anchors inside root.
+  for (const link of Array.from(root.querySelectorAll<HTMLElement>(PROPOSAL_SELECTORS.profileLinks))) {
+    const imgAlt = link.querySelector<HTMLImageElement>('img')?.getAttribute('alt');
+    const valid =
+      validate(link.innerText, true) ??
+      validate(link.getAttribute('title'), true) ??
+      validate(link.getAttribute('aria-label'), true) ??
+      validate(imgAlt, true);
     if (valid) return valid;
   }
 
   // Strategy 4: Headings (h2, h3, h4).
-  for (const heading of Array.from(dialog.querySelectorAll<HTMLElement>(PROPOSAL_SELECTORS.headings))) {
+  for (const heading of Array.from(root.querySelectorAll<HTMLElement>(PROPOSAL_SELECTORS.headings))) {
     const valid = validate(heading.innerText);
     if (valid) return valid;
   }
 
   // Strategy 5: Visible text tree walk for normal, ALL-CAPS, or initial-prefixed names.
-  return scanDialogTextNodesForName(dialog, senderName);
+  return scanDialogTextNodesForName(root, senderName);
 }
 
 function scanDialogTextNodesForName(dialog: HTMLElement, senderName: string): string | null {
@@ -95,14 +154,25 @@ function scanDialogTextNodesForName(dialog: HTMLElement, senderName: string): st
   return null;
 }
 
-export async function clickProposalSubmitButton(dialog: HTMLElement): Promise<boolean> {
-  const clickedFirst = clickUsableSubmitControl(dialog) || clickUsableSubmitControl(document.body);
-  if (clickedFirst && (await waitForSubmissionConfirmed())) {
+export async function clickProposalSubmitButton(
+  dialog: HTMLElement,
+  initialUrl = window.location.href
+): Promise<boolean> {
+  const clickedFirst = clickUsableSubmitControl(dialog);
+  if (clickedFirst && (await waitForSubmissionConfirmed(dialog, initialUrl))) {
     return true;
   }
 
+  if (didRedirectAfterSubmit(initialUrl)) {
+    return true;
+  }
+
+  if (!dialog.isConnected || !isElementVisible(dialog)) {
+    return clickedFirst;
+  }
+
   await sleep(500);
-  if (clickUsableSubmitControl(dialog) && (await waitForSubmissionConfirmed())) {
+  if (clickUsableSubmitControl(dialog) && (await waitForSubmissionConfirmed(dialog, initialUrl))) {
     return true;
   }
 
@@ -110,13 +180,16 @@ export async function clickProposalSubmitButton(dialog: HTMLElement): Promise<bo
 }
 
 export async function closeProposalDialog(dialog: HTMLElement | null): Promise<void> {
-  const dismissBtn = dialog ? findVisibleElement(PROPOSAL_SELECTORS.dismissModalButtons, dialog) : null;
+  if (!isServiceMarketplaceRequestsUrl(window.location.href)) return;
+  if (!dialog || !dialog.isConnected || !isElementVisible(dialog)) return;
+
+  const dismissBtn = findVisibleElement(PROPOSAL_SELECTORS.dismissModalButtons, dialog);
   if (dismissBtn) {
     dismissBtn.click();
     await sleep(400);
   }
 
-  if (findVisibleElement(PROPOSAL_SELECTORS.dialogs)) {
+  if (dialog.isConnected && isElementVisible(dialog)) {
     document.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true })
     );
@@ -136,7 +209,9 @@ function clickUsableSubmitControl(root: HTMLElement): boolean {
     for (const btn of candidates) {
       if (!isSubmitControlUsable(btn)) continue;
       const txt = (btn.innerText || btn.textContent || '').toLowerCase().trim();
-      if (!txt || SUBMIT_CTA_WORDS.some((word) => txt.includes(word))) {
+      const aria = (btn.getAttribute('aria-label') || '').toLowerCase().trim();
+      const combined = `${txt} ${aria}`.trim();
+      if (combined.length > 0 && SUBMIT_CTA_WORDS.some((word) => combined.includes(word))) {
         btn.click();
         return true;
       }
@@ -150,17 +225,27 @@ function isSubmitControlUsable(el: HTMLElement): boolean {
   if (!isElementVisible(el)) return false;
   if (el instanceof HTMLButtonElement && el.disabled) return false;
   if (el.getAttribute('aria-disabled') === 'true' || el.hasAttribute('disabled')) return false;
+  if (el.matches('.artdeco-modal__dismiss, [data-test-modal-close-btn]')) return false;
 
   const txt = (el.innerText || el.textContent || '').toLowerCase().trim();
-  return !CANCEL_CTA_PATTERN.test(txt);
+  const aria = (el.getAttribute('aria-label') || '').toLowerCase().trim();
+  return !CANCEL_CTA_PATTERN.test(txt) && !CANCEL_CTA_PATTERN.test(aria);
 }
 
-async function waitForSubmissionConfirmed(timeoutMs = 4500): Promise<boolean> {
+async function waitForSubmissionConfirmed(
+  dialog: HTMLElement,
+  initialUrl: string,
+  timeoutMs = 6000
+): Promise<boolean> {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
-    const dialogStillVisible = findVisibleElement(PROPOSAL_SELECTORS.dialogs);
+    if (didRedirectAfterSubmit(initialUrl)) {
+      return true;
+    }
+
+    const dialogClosed = !dialog.isConnected || !isElementVisible(dialog);
     const toastVisible = document.querySelector<HTMLElement>(PROPOSAL_SELECTORS.toast);
-    if (!dialogStillVisible || (toastVisible && isElementVisible(toastVisible))) {
+    if (dialogClosed || (toastVisible && isElementVisible(toastVisible))) {
       return true;
     }
     await sleep(250);
@@ -168,10 +253,32 @@ async function waitForSubmissionConfirmed(timeoutMs = 4500): Promise<boolean> {
   return false;
 }
 
+export function isServiceMarketplaceRequestsUrl(url: string): boolean {
+  return url.includes('/service-marketplace/provider/requests');
+}
+
+export function didRedirectAfterSubmit(
+  initialUrl: string,
+  currentUrl = window.location.href
+): boolean {
+  if (LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(currentUrl)) return false;
+  const normalizedCurrent = currentUrl.split('#')[0]?.replace(/\/+$/, '') ?? currentUrl;
+  const normalizedInitial = initialUrl.split('#')[0]?.replace(/\/+$/, '') ?? initialUrl;
+  if (normalizedCurrent === normalizedInitial) return false;
+
+  return (
+    currentUrl.includes('/messaging/thread/') ||
+    currentUrl.includes('fsd_marketplaceProjectProposal') ||
+    currentUrl.includes('/service-marketplace/projects/') ||
+    !isServiceMarketplaceRequestsUrl(currentUrl)
+  );
+}
+
 function cleanRawCandidateText(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const line = raw.split('\n')[0]?.trim() ?? '';
-  const cleaned = line
+  const withoutViewProfile = line.replace(/^View\s+(.+?)(?:['’]s\s+profile)$/i, '$1');
+  const cleaned = withoutViewProfile
     .replace(/^(Hi|Hello|Dear|Greetings?|Hey|To)[,:\s]*/i, '')
     .replace(/[,;:.!?]+$/, '')
     .replace(/\s+/g, ' ')

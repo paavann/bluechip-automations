@@ -11,12 +11,19 @@ export interface ProposalCardEntry {
 const SKIP_SNIPPET_PATTERN =
   /^(submit\s+proposal|send\s+proposal|submit|no\s+thanks|decline|dismiss|message|view\s+profile|show\s+more|load\s+more)$/i;
 
-export async function waitForProposalCardsReady(timeoutMs = 10_000): Promise<void> {
+export async function waitForProposalCardsReady(timeoutMs = 15_000): Promise<void> {
   const startedAt = Date.now();
+  let nudged = false;
   while (Date.now() - startedAt < timeoutMs) {
     if (findProposalCardEntries().length > 0) {
       await sleep(500);
       return;
+    }
+    if (!nudged && Date.now() - startedAt >= 5000) {
+      nudged = true;
+      window.scrollBy(0, 200);
+      await sleep(200);
+      window.scrollTo(0, 0);
     }
     await sleep(400);
   }

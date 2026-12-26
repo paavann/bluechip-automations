@@ -8,8 +8,10 @@ export const PROPOSAL_SELECTORS = {
     '.scaffold-finite-scroll__load-button'
   ],
   dialogs: [
-    '[role="dialog"]',
+    '.artdeco-modal[role="dialog"]',
     '.artdeco-modal',
+    '[role="dialog"][aria-modal="true"]',
+    '[role="dialog"]',
     'div[class*="modal"]',
     'div[class*="dialog"]'
   ],
@@ -32,11 +34,11 @@ export const PROPOSAL_SELECTORS = {
     'button[data-test*="send"]:not([disabled])',
     'button[data-test*="submit"]:not([disabled])',
     'button[type="submit"]:not([disabled])',
+    'button[aria-label*="Send proposal" i]:not([disabled])',
+    'button[aria-label*="Submit" i]:not([disabled])',
+    'button[aria-label*="Send" i]:not([disabled])',
     '.artdeco-modal footer .artdeco-button--primary:not([disabled])',
-    'button.artdeco-button--primary:not([disabled])',
-    'button',
-    'a[role="button"]',
-    '[role="button"]'
+    'button.artdeco-button--primary:not([disabled])'
   ],
   toast: '.artdeco-toast-item, .artdeco-toast',
   dismissModalButtons: [

@@ -16,9 +16,10 @@ import {
 import {
   clickProposalSubmitButton,
   closeProposalDialog,
-  detectRecipientNameFromDialog,
-  findProposalDialogEditor,
-  waitForProposalDialog
+  isServiceMarketplaceRequestsUrl,
+  waitForProposalDialog,
+  waitForProposalDialogEditor,
+  waitForRecipientName
 } from '../dom/proposal.dialog.js';
 
 const MAX_LOAD_ATTEMPTS = 8;
@@ -53,6 +54,7 @@ export async function runProposalBatchOnPage(
   let lastError: string | null = null;
   let consecutiveFailures = 0;
   let loadAttempts = 0;
+  let redirectedAfterSubmit = false;
 
   while (submittedCount + dryRunCount < runTarget && consecutiveFailures < MAX_CONSECUTIVE_FAILURES) {
     if (LINKEDIN_URLS.LOGIN_OR_CHECKPOINT.test(window.location.href)) {
@@ -65,6 +67,11 @@ export async function runProposalBatchOnPage(
         lastError,
         pausedReason: 'LinkedIn requires login or checkpoint verification.'
       };
+    }
+
+    if (!isServiceMarketplaceRequestsUrl(window.location.href)) {
+      redirectedAfterSubmit = submittedCount > 0;
+      break;
     }
 
     const nextEntry = findNextUnprocessedCard(processedSet);
@@ -86,6 +93,10 @@ export async function runProposalBatchOnPage(
     if (outcome.status === 'submitted') {
       submittedCount++;
       consecutiveFailures = 0;
+      if (!isServiceMarketplaceRequestsUrl(window.location.href)) {
+        redirectedAfterSubmit = true;
+        break;
+      }
     } else if (outcome.status === 'dry_run') {
       dryRunCount++;
       consecutiveFailures = 0;
@@ -106,6 +117,7 @@ export async function runProposalBatchOnPage(
     dryRunCount,
     skippedCount,
     failedCount,
+    redirectedAfterSubmit,
     lastError
   };
 }
@@ -133,15 +145,14 @@ async function processSingleProposalCard(
   }
 
   try {
-    await sleep(600);
-    const recipientName = detectRecipientNameFromDialog(dialog, config.senderName);
+    const recipientName = await waitForRecipientName(dialog, entry.cardEl, config.senderName, 2500);
     if (!recipientName) {
       console.warn('[ProposalRunner] Invalid or missing recipient name, skipping card:', entry.cardId);
       return { status: 'skipped' };
     }
 
     const uniqueCardId = resolveUniqueCardId(entry.cardId, recipientName);
-    const editor = findProposalDialogEditor(dialog);
+    const editor = await waitForProposalDialogEditor(dialog, 3000);
     if (!editor) {
       return { status: 'failed', error: `Modal editor not found for ${recipientName}` };
     }
@@ -166,7 +177,8 @@ async function processSingleProposalCard(
       return { status: 'dry_run', resolvedCardId: uniqueCardId };
     }
 
-    const submitted = await clickProposalSubmitButton(dialog);
+    const initialUrl = window.location.href;
+    const submitted = await clickProposalSubmitButton(dialog, initialUrl);
     if (!submitted) {
       return { status: 'failed', error: `Submit button confirmation timed out for ${recipientName}` };
     }

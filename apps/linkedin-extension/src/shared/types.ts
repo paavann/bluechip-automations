@@ -94,6 +94,7 @@ export interface ProposalBatchSummary {
   dryRunCount: number;
   skippedCount: number;
   failedCount: number;
+  redirectedAfterSubmit?: boolean;
   lastError?: string | null;
   pausedReason?: string | null;
   busy?: boolean;
