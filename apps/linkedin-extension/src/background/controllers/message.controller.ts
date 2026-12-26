@@ -1,6 +1,7 @@
 import type { ResumeProcessRequest } from '@bluechip-automations/shared';
 import {
   BACKFILL_LOCK_TTL_MS,
+  LONG_TASK_LOCK_TTL_MS,
   getRuntimeState,
   getSettings,
   setCapturedDownload,
@@ -17,6 +18,7 @@ import {
 } from '../services/alarm.service.js';
 import {
   acknowledgeBackfillJob,
+  acknowledgeNotification,
   fetchProposalState,
   fetchResumeStats,
   flushPendingQueue,
@@ -137,6 +139,13 @@ export async function handleRuntimeMessage(
         failedCount: message.failedCount
       });
       return { ok: true };
+    }
+
+    case 'NOTIFICATION_JOB_PROGRESS': {
+      const settings = await getSettings();
+      await setScanLocked(true, LONG_TASK_LOCK_TTL_MS);
+      const acked = await acknowledgeNotification(settings.serverUrl, message.result);
+      return { ok: acked };
     }
 
     case 'SCAN_NOW': {

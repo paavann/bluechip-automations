@@ -57,7 +57,8 @@ export interface StateRepository {
     id: string,
     status: CandidateWorkflowStatus,
     patch?: Partial<
-      Pick<LinkedInNotificationJob, 'sentDetectedAt' | 'notifiedAt' | 'error'> & {
+      Pick<LinkedInNotificationJob, 'sentDetectedAt' | 'notifiedAt'> & {
+        error: string | null;
         draftMissingSince: string | null;
       }
     >
@@ -142,7 +143,8 @@ export class JsonStateRepository implements StateRepository {
     id: string,
     status: CandidateWorkflowStatus,
     patch?: Partial<
-      Pick<LinkedInNotificationJob, 'sentDetectedAt' | 'notifiedAt' | 'error'> & {
+      Pick<LinkedInNotificationJob, 'sentDetectedAt' | 'notifiedAt'> & {
+        error: string | null;
         draftMissingSince: string | null;
       }
     >
@@ -152,9 +154,15 @@ export class JsonStateRepository implements StateRepository {
     if (!job) return false;
 
     job.status = status;
-    if (patch?.sentDetectedAt) job.sentDetectedAt = patch.sentDetectedAt;
-    if (patch?.notifiedAt) job.notifiedAt = patch.notifiedAt;
-    if (patch?.error !== undefined) job.error = patch.error;
+    if (patch?.sentDetectedAt && !job.sentDetectedAt) job.sentDetectedAt = patch.sentDetectedAt;
+    if (patch?.notifiedAt && !job.notifiedAt) job.notifiedAt = patch.notifiedAt;
+    if (patch?.error !== undefined) {
+      if (patch.error === null) {
+        delete job.error;
+      } else {
+        job.error = patch.error;
+      }
+    }
     if (patch?.draftMissingSince !== undefined) {
       if (patch.draftMissingSince === null) {
         delete job.draftMissingSince;

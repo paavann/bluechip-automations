@@ -39,8 +39,8 @@ export class NotificationController {
     const { id, status, error } = parsed.data;
     const nextStatus = status === 'sent' ? 'linkedin_notified' : 'notification_failed';
     const updated = await this.stateRepository.updateJobStatus(id, nextStatus, {
-      ...(status === 'sent' ? { notifiedAt: new Date().toISOString() } : {}),
-      ...(error ? { error } : {})
+      ...(status === 'sent' ? { notifiedAt: new Date().toISOString(), error: null } : {}),
+      ...(status === 'failed' && error ? { error } : {})
     });
 
     if (!updated) {

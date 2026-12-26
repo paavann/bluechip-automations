@@ -1,6 +1,7 @@
 import type { BackfillDateRangeJob } from '@bluechip-automations/shared';
 import {
   BACKFILL_LOCK_TTL_MS,
+  LONG_TASK_LOCK_TTL_MS,
   getRuntimeState,
   getSettings,
   isScanLocked,
@@ -76,15 +77,26 @@ export async function runScan(trigger: ScanTrigger): Promise<ScanSummary | null>
       senderName
     };
 
-    const summary = await sendMessageToTabWithInjectFallback<ScanSummary>(tab.id, message);
+    const summary = await withWorkerKeepaliveAndLock(LONG_TASK_LOCK_TTL_MS, () =>
+      sendMessageToTabWithInjectFallback<ScanSummary>(tab.id!, message)
+    );
+
+    if (summary?.busy) {
+      return summary;
+    }
 
     if (summary?.pausedReason) {
       await pauseForAuthWall(summary.pausedReason);
       return summary;
     }
 
-    const notifiedCount = await dispatchPendingNotifications(tab.id);
-    const followupCount = await dispatchDueProposalFollowups(tab.id);
+    const { notifiedCount, followupCount } = await withWorkerKeepaliveAndLock(
+      LONG_TASK_LOCK_TTL_MS,
+      async () => ({
+        notifiedCount: await dispatchPendingNotifications(tab.id!),
+        followupCount: await dispatchDueProposalFollowups(tab.id!)
+      })
+    );
 
     if (!summary) {
       await updateRuntimeState((curr) => ({
@@ -156,7 +168,8 @@ export async function runQueuedBackendTasks(): Promise<void> {
     return;
   }
 
-  await setScanLocked(true, pendingBackfill ? BACKFILL_LOCK_TTL_MS : undefined);
+  const lockTtlMs = pendingBackfill ? BACKFILL_LOCK_TTL_MS : LONG_TASK_LOCK_TTL_MS;
+  await setScanLocked(true, lockTtlMs);
   try {
     const tab = await ensureMessagingTabReady(true);
     if (!tab?.id) return;
@@ -165,13 +178,15 @@ export async function runQueuedBackendTasks(): Promise<void> {
       await executeBackfillJob(tab.id, settings.serverUrl, pendingBackfill);
     }
 
-    if (settings.autoNotifyOnEmailSent && (pendingNotifications.length > 0 || pendingBackfill)) {
-      await dispatchPendingNotifications(tab.id);
-    }
+    await withWorkerKeepaliveAndLock(lockTtlMs, async () => {
+      if (settings.autoNotifyOnEmailSent && (pendingNotifications.length > 0 || pendingBackfill)) {
+        await dispatchPendingNotifications(tab.id!);
+      }
 
-    if (settings.autoFollowupProposals && pendingFollowups.length > 0) {
-      await dispatchDueProposalFollowups(tab.id);
-    }
+      if (settings.autoFollowupProposals && pendingFollowups.length > 0) {
+        await dispatchDueProposalFollowups(tab.id!);
+      }
+    });
   } finally {
     await setScanLocked(false);
     await refreshBadge();
@@ -203,17 +218,9 @@ async function executeBackfillJob(
     }
   };
 
-  // Periodically ping chrome.runtime so Chromium MV3 does not suspend the worker during long AI calls.
-  const keepaliveTimer = setInterval(() => {
-    void chrome.runtime.getPlatformInfo().catch(() => undefined);
-  }, WORKER_KEEPALIVE_INTERVAL_MS);
-
-  let summary: ScanSummary | null;
-  try {
-    summary = await sendMessageToTabWithInjectFallback<ScanSummary>(tabId, message);
-  } finally {
-    clearInterval(keepaliveTimer);
-  }
+  const summary = await withWorkerKeepaliveAndLock(BACKFILL_LOCK_TTL_MS, () =>
+    sendMessageToTabWithInjectFallback<ScanSummary>(tabId, message)
+  );
 
   if (summary?.pausedReason) {
     await acknowledgeBackfillJob(serverUrl, {
@@ -251,6 +258,27 @@ async function executeBackfillJob(
   }));
 
   return summary;
+}
+
+/**
+ * Keeps the MV3 service worker awake and continuously refreshes the active scan lock
+ * while long-running inbox scans, notifications, backfills, or follow-ups execute.
+ */
+async function withWorkerKeepaliveAndLock<T>(
+  lockTtlMs: number,
+  task: () => Promise<T>
+): Promise<T> {
+  await setScanLocked(true, lockTtlMs);
+  const keepaliveTimer = setInterval(() => {
+    void chrome.runtime.getPlatformInfo().catch(() => undefined);
+    void setScanLocked(true, lockTtlMs).catch(() => undefined);
+  }, WORKER_KEEPALIVE_INTERVAL_MS);
+
+  try {
+    return await task();
+  } finally {
+    clearInterval(keepaliveTimer);
+  }
 }
 
 function formatScanResult(

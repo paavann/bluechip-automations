@@ -51,6 +51,7 @@ export interface ScanSummary {
   failedCount?: number;
   lastError?: string | null;
   pausedReason?: string | null;
+  busy?: boolean;
 }
 
 export interface CapturedDownloadResult {
@@ -70,11 +71,13 @@ export interface PopupStateResponse {
 export interface NotificationDispatchSummary {
   results: NotificationAckRequest[];
   pausedReason?: string | null;
+  busy?: boolean;
 }
 
 export interface FollowupDispatchSummary {
   results: FollowupAckRequest[];
   pausedReason?: string | null;
+  busy?: boolean;
 }
 
 export interface BackfillDateRangeSpec {
@@ -92,6 +95,7 @@ export interface ProposalBatchSummary {
   failedCount: number;
   lastError?: string | null;
   pausedReason?: string | null;
+  busy?: boolean;
 }
 
 export type ExtensionMessage =
@@ -139,4 +143,8 @@ export type ExtensionMessage =
       skippedCount: number;
       failedCount: number;
       currentCandidate?: string;
+    }
+  | {
+      type: 'NOTIFICATION_JOB_PROGRESS';
+      result: NotificationAckRequest;
     };

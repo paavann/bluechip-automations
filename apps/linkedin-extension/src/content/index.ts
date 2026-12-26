@@ -19,6 +19,10 @@ if (!globalScope[WATCHER_INIT_KEY]) {
     (async () => {
       switch (message.type) {
         case 'SCAN_MESSAGES': {
+          if (isScanning) {
+            sendResponse({ scannedThreads: 0, capturedCount: 0, skippedCount: 0, busy: true });
+            return;
+          }
           isScanning = true;
           try {
             const summary = await scanMessagingInbox(
@@ -35,9 +39,24 @@ if (!globalScope[WATCHER_INIT_KEY]) {
         }
 
         case 'SEND_LINKEDIN_NOTIFICATIONS': {
+          if (isScanning) {
+            sendResponse({ results: [], busy: true });
+            return;
+          }
           isScanning = true;
           try {
-            const summary = await dispatchLinkedInNotifications(message.jobs, message.senderName);
+            const summary = await dispatchLinkedInNotifications(
+              message.jobs,
+              message.senderName,
+              (result) => {
+                void chrome.runtime
+                  .sendMessage({
+                    type: 'NOTIFICATION_JOB_PROGRESS',
+                    result
+                  } satisfies ExtensionMessage)
+                  .catch(() => undefined);
+              }
+            );
             sendResponse(summary);
           } finally {
             isScanning = false;
@@ -46,6 +65,10 @@ if (!globalScope[WATCHER_INIT_KEY]) {
         }
 
         case 'SEND_PROPOSAL_FOLLOWUPS': {
+          if (isScanning) {
+            sendResponse({ results: [], busy: true });
+            return;
+          }
           isScanning = true;
           try {
             const summary = await dispatchProposalFollowups(message.followups, message.senderName);
@@ -57,6 +80,17 @@ if (!globalScope[WATCHER_INIT_KEY]) {
         }
 
         case 'RUN_PROPOSAL_BATCH': {
+          if (isScanning) {
+            sendResponse({
+              attemptedCards: 0,
+              submittedCount: 0,
+              dryRunCount: 0,
+              skippedCount: 0,
+              failedCount: 0,
+              busy: true
+            });
+            return;
+          }
           isScanning = true;
           try {
             const summary = await runProposalBatchOnPage(
