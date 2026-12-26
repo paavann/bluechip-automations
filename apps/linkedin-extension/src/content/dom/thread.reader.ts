@@ -17,6 +17,7 @@ import {
 
 const DEFAULT_MAX_RECENT_SCROLLS = 3;
 const MAX_BACKFILL_SCROLLS = 80;
+export const MAX_NOTIFICATION_SCROLLS = 120;
 
 export function getVisibleThreads(limit = 15): Element[] {
   return Array.from(document.querySelectorAll(LINKEDIN_SELECTORS.threadItem)).slice(0, limit);
@@ -380,21 +381,37 @@ function isSidebarLastMessageFromSelf(threadEl: Element): boolean {
   return /^you\s*:/i.test(snippet);
 }
 
+export interface FindConversationThreadOptions extends StrictNameMatchOptions {
+  maxScrolls?: number;
+  skipScroll?: boolean;
+  onReachedEnd?: () => void;
+}
+
 export async function findConversationThread(
   candidateName: string,
   threadId: string,
-  options: StrictNameMatchOptions = {}
+  options: FindConversationThreadOptions = {}
 ): Promise<HTMLElement | null> {
   const match = matchThreadInDom(candidateName, threadId, options);
   if (match) return match;
+  if (options.skipScroll) return null;
 
   // Gently scroll the thread list without reloading the SPA.
   const listEl = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadList);
   const scrollEl = resolveScrollContainer(listEl);
-  if (!scrollEl) return null;
+  if (!scrollEl) {
+    options.onReachedEnd?.();
+    return null;
+  }
 
+  if (scrollEl.scrollHeight <= scrollEl.clientHeight + 2) {
+    options.onReachedEnd?.();
+    return null;
+  }
+
+  const maxScrolls = options.maxScrolls ?? MAX_NOTIFICATION_SCROLLS;
   let stalledScrolls = 0;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < maxScrolls; i++) {
     const prevHeight = scrollEl.scrollHeight;
     scrollEl.scrollTop = scrollEl.scrollHeight;
     const grew = await waitForScrollGrowth(scrollEl, prevHeight, 1200);
@@ -403,7 +420,10 @@ export async function findConversationThread(
 
     if (!grew) {
       stalledScrolls++;
-      if (stalledScrolls >= 2) break;
+      if (stalledScrolls >= 2) {
+        options.onReachedEnd?.();
+        break;
+      }
     } else {
       stalledScrolls = 0;
     }

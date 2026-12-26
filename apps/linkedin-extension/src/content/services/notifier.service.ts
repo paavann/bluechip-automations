@@ -15,6 +15,7 @@ import {
 import { sendMessageInActiveThread } from '../dom/message.sender.js';
 import { inspectActiveThreadMessages } from '../dom/thread-messages.reader.js';
 import {
+  MAX_NOTIFICATION_SCROLLS,
   findConversationThread,
   openConversationThread,
   verifyActiveThreadForCandidate,
@@ -59,49 +60,41 @@ export async function dispatchLinkedInNotifications(
     return { results };
   }
 
-  const unresolved: LinkedInNotificationJob[] = [];
+  let unresolved = await runSidebarNotificationPass(
+    jobs,
+    senderName,
+    results,
+    directFallbackJobs,
+    onJobResult
+  );
 
-  for (const job of jobs) {
-    const attempt = await processSidebarNotificationJob(job, senderName);
-    if (attempt.kind === 'not_found') {
-      unresolved.push(job);
-      continue;
-    }
-    if (attempt.kind === 'needs_direct_url') {
-      directFallbackJobs.push(job);
-      continue;
-    }
-    results.push(attempt.result);
-    await onJobResult?.(attempt.result);
-  }
-
-  // Candidate backfill threads are typically already read, so if LinkedIn's Unread filter
-  // pill is currently active, temporarily clear it only for remaining unresolved jobs.
+  // Candidate backfill threads are typically already read. If LinkedIn's Unread filter pill
+  // was active during Pass 1, clear it once and search deeper across the full inbox.
   if (unresolved.length > 0) {
     const restoreFilter = await temporarilyClearUnreadFilter();
     try {
+      if (restoreFilter) {
+        unresolved = await runSidebarNotificationPass(
+          unresolved,
+          senderName,
+          results,
+          directFallbackJobs,
+          onJobResult
+        );
+      }
+
       for (const job of unresolved) {
-        const attempt = await processSidebarNotificationJob(job, senderName);
-        if (attempt.kind === 'needs_direct_url') {
+        if (buildLinkedInThreadUrl(job.threadId)) {
           directFallbackJobs.push(job);
           continue;
         }
-        if (attempt.kind === 'not_found') {
-          if (buildLinkedInThreadUrl(job.threadId)) {
-            directFallbackJobs.push(job);
-            continue;
-          }
-          const failedOutcome: NotificationAckRequest = {
-            id: job.id,
-            status: 'failed',
-            error: 'Conversation not found in loaded LinkedIn inbox'
-          };
-          results.push(failedOutcome);
-          await onJobResult?.(failedOutcome);
-          continue;
-        }
-        results.push(attempt.result);
-        await onJobResult?.(attempt.result);
+        const failedOutcome: NotificationAckRequest = {
+          id: job.id,
+          status: 'failed',
+          error: 'Conversation not found in loaded LinkedIn inbox'
+        };
+        results.push(failedOutcome);
+        await onJobResult?.(failedOutcome);
       }
     } finally {
       if (restoreFilter) await restoreFilter();
@@ -114,11 +107,45 @@ export async function dispatchLinkedInNotifications(
   };
 }
 
+async function runSidebarNotificationPass(
+  jobs: LinkedInNotificationJob[],
+  senderName: string,
+  results: NotificationAckRequest[],
+  directFallbackJobs: LinkedInNotificationJob[],
+  onJobResult?: NotificationProgressCallback
+): Promise<LinkedInNotificationJob[]> {
+  const unresolved: LinkedInNotificationJob[] = [];
+  let inboxExhausted = false;
+
+  for (const job of jobs) {
+    const attempt = await processSidebarNotificationJob(job, senderName, {
+      maxScrolls: MAX_NOTIFICATION_SCROLLS,
+      skipScroll: inboxExhausted,
+      onReachedEnd: () => {
+        inboxExhausted = true;
+      }
+    });
+    if (attempt.kind === 'not_found') {
+      unresolved.push(job);
+      continue;
+    }
+    if (attempt.kind === 'needs_direct_url') {
+      directFallbackJobs.push(job);
+      continue;
+    }
+    results.push(attempt.result);
+    await onJobResult?.(attempt.result);
+  }
+
+  return unresolved;
+}
+
 async function processSidebarNotificationJob(
   job: LinkedInNotificationJob,
-  senderName: string
+  senderName: string,
+  scrollOpts: { maxScrolls: number; skipScroll: boolean; onReachedEnd: () => void }
 ): Promise<NotificationJobAttempt> {
-  const threadEl = await findConversationThread(job.candidateName, job.threadId);
+  const threadEl = await findConversationThread(job.candidateName, job.threadId, scrollOpts);
   if (!threadEl) {
     return { kind: 'not_found' };
   }
