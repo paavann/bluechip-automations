@@ -1,4 +1,8 @@
-import { SUPPORTED_RESUME_EXTENSIONS, SUPPORTED_RESUME_MIME_TYPES } from './constants.js';
+import {
+  LINKEDIN_URLS,
+  SUPPORTED_RESUME_EXTENSIONS,
+  SUPPORTED_RESUME_MIME_TYPES
+} from './constants.js';
 
 const INVALID_EXACT_NAMES = new Set([
   'unknown',
@@ -181,4 +185,16 @@ export function buildResumeDedupKey(
   const normFile = fileName.trim().toLowerCase().replace(/\s+/g, '_');
 
   return normThread ? `${normThread}::${normFile}` : `${normName}::${normFile}`;
+}
+
+/**
+ * Builds a direct LinkedIn Messaging conversation URL when `threadId` is a canonical
+ * `2-...` thread token captured from LinkedIn's URL bar (never synthetic slugs or URNs).
+ */
+export function buildLinkedInThreadUrl(threadId: string | null | undefined): string | null {
+  const trimmed = (threadId ?? '').trim();
+  if (!/^2-[A-Za-z0-9+/_-]{12,}={0,2}$/.test(trimmed)) {
+    return null;
+  }
+  return `${LINKEDIN_URLS.MESSAGING}thread/${trimmed}/`;
 }

@@ -5,6 +5,8 @@ export interface ResumeProcessRequest {
   candidateName: string;
   threadId: string;
   dedupKey: string;
+  alternateDedupKeys?: string[];
+  profileUrl?: string;
   fileName: string;
   mimeType: string;
   fileSizeBytes: number;
@@ -61,6 +63,8 @@ export interface CapturedResumeCandidate {
   candidateName: string;
   threadId: string;
   dedupKey: string;
+  alternateDedupKeys?: string[];
+  profileUrl?: string;
   fileName: string;
   mimeType: string;
   fileSizeBytes: number;
@@ -82,6 +86,7 @@ export interface LinkedInNotificationJob {
   candidateName: string;
   firstName: string;
   threadId: string;
+  profileUrl?: string;
   draftId: string;
   draftMessageId?: string;
   draftThreadId?: string;

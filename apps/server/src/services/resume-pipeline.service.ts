@@ -52,10 +52,13 @@ export class ResumePipelineService {
   async processResume(request: ResumeProcessRequest): Promise<ResumeProcessResponse> {
     const { stateRepository, logger } = this.deps;
 
-    if (
-      this.inFlightDedupKeys.has(request.dedupKey) ||
-      (await stateRepository.hasProcessedDedupKey(request.dedupKey))
-    ) {
+    const dedupKeys = [request.dedupKey, ...(request.alternateDedupKeys ?? [])];
+    const alreadyInFlight = dedupKeys.some((key) => this.inFlightDedupKeys.has(key));
+    const alreadyProcessed = (
+      await Promise.all(dedupKeys.map((key) => stateRepository.hasProcessedDedupKey(key)))
+    ).some(Boolean);
+
+    if (alreadyInFlight || alreadyProcessed) {
       logger.info({ dedupKey: request.dedupKey }, 'Duplicate resume skipped');
       return {
         success: true,
@@ -296,6 +299,7 @@ export class ResumePipelineService {
         candidateName: request.candidateName,
         firstName: extractFirstName(profile.name || request.candidateName),
         threadId: request.threadId,
+        ...(request.profileUrl ? { profileUrl: request.profileUrl } : {}),
         draftId: draftOutcome.draftId,
         ...(draftOutcome.draftMessageId ? { draftMessageId: draftOutcome.draftMessageId } : {}),
         ...(draftOutcome.draftThreadId ? { draftThreadId: draftOutcome.draftThreadId } : {}),

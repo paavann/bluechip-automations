@@ -6,6 +6,8 @@ const processResumeBodySchema = z.object({
   candidateName: z.string().min(1),
   threadId: z.string().min(1),
   dedupKey: z.string().min(1),
+  alternateDedupKeys: z.array(z.string().min(1)).optional(),
+  profileUrl: z.string().min(1).optional(),
   fileName: z.string().min(1),
   mimeType: z.string().min(1),
   fileSizeBytes: z.number().nonnegative(),
