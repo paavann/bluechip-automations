@@ -5,6 +5,14 @@ export const LINKEDIN_SELECTORS = {
     '.msg-conversation-listitem__link, .msg-conversations-container__convo-item-link, a[href*="/messaging/thread/"]',
   activeThreadHeader:
     '.msg-entity-lockup__entity-title, .msg-thread__link-to-profile, h2.msg-overlay-bubble-header__title, .msg-title-bar__title',
+  activeThreadHeaders: [
+    '.msg-thread .msg-entity-lockup__entity-title',
+    '.msg-thread__link-to-profile h2',
+    '.msg-thread__link-to-profile .msg-entity-lockup__entity-title',
+    'main .msg-entity-lockup__entity-title',
+    '.msg-thread__link-to-profile',
+    '.msg-title-bar__title'
+  ],
   messageList: '.msg-s-message-list__list',
   participantNames: [
     'h3.msg-conversation-listitem__participant-names',

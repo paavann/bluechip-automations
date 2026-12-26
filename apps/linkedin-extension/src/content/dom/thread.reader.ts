@@ -9,6 +9,7 @@ import type { BackfillDateRangeSpec } from '../../shared/types.js';
 import { findVisibleElement, setNativeInputValue } from './editor.helper.js';
 import { LINKEDIN_SELECTORS } from './selectors.js';
 import {
+  cleanLinkedInHeaderName,
   extractThreadIdFromMessagingUrl,
   isExactCandidateNameMatch,
   isRealLinkedInThreadId,
@@ -233,9 +234,24 @@ export async function waitForDirectThreadReady(
 }
 
 export function getActiveThreadHeaderName(): string | null {
-  const headerEl = document.querySelector(LINKEDIN_SELECTORS.activeThreadHeader);
-  const text = (headerEl?.textContent ?? '').trim().replace(/\s+/g, ' ');
-  return text.length > 0 ? text : null;
+  const root = getMessagingMainRoot();
+  for (const selector of LINKEDIN_SELECTORS.activeThreadHeaders) {
+    const headerEl = root.querySelector(selector);
+    if (!headerEl) continue;
+
+    const titleEl =
+      headerEl.querySelector('h1, h2, h3, .msg-entity-lockup__entity-title') ?? headerEl;
+    const cloned = titleEl.cloneNode(true) as Element;
+    for (const hidden of cloned.querySelectorAll('.visually-hidden, .a11y-text')) {
+      hidden.remove();
+    }
+
+    const cleaned = cleanLinkedInHeaderName(cloned.textContent);
+    if (cleaned.length > 0) {
+      return cleaned;
+    }
+  }
+  return null;
 }
 
 export function getActiveThreadProfileUrl(): string | null {

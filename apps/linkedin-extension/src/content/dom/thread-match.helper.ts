@@ -124,6 +124,17 @@ export function isExactCandidateNameMatch(
   return tokensA.length > 0 && tokensA.join(' ') === tokensB.join(' ');
 }
 
+/**
+ * Strips LinkedIn screen-reader presence and profile headline text appended inside
+ * `.msg-thread__link-to-profile` (e.g. `"Anuj Sharma Status is offline Staff Engineer..."`).
+ */
+export function cleanLinkedInHeaderName(rawHeader: string | null | undefined): string {
+  return (rawHeader ?? '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+Status\s+is\s+(?:offline|online|reachable|idle|away|busy)\b[\s\S]*$/i, '')
+    .trim();
+}
+
 function haveIdenticalTokenMultiset(a: string[], b: string[]): boolean {
   const sortedA = [...a].sort();
   const sortedB = [...b].sort();
