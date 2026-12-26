@@ -39,5 +39,16 @@ export const LINKEDIN_SELECTORS = {
     'button[data-test-msg-send-button]:not([disabled])',
     'button[type="submit"]:not([disabled])',
     'button[aria-label*="Send" i]:not([disabled])'
+  ],
+  messageSearchInputs: [
+    'main input[placeholder*="Search messages" i]',
+    'main input[aria-label*="Search messages" i]',
+    '#search-conversations',
+    'main input[name="searchTerm"]'
+  ],
+  messageSearchClearButtons: [
+    'main button[aria-label*="Clear" i]',
+    'button[aria-label*="Clear search" i]',
+    '.msg-search-form__clear-button'
   ]
 } as const;

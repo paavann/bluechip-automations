@@ -18,7 +18,9 @@ import {
   MAX_NOTIFICATION_SCROLLS,
   findConversationThread,
   openConversationThread,
+  searchConversationThreadByName,
   verifyActiveThreadForCandidate,
+  waitForConversationListReady,
   waitForDirectThreadReady
 } from '../dom/thread.reader.js';
 
@@ -60,6 +62,11 @@ export async function dispatchLinkedInNotifications(
     return { results };
   }
 
+  const initialThreadCount = await waitForConversationListReady();
+  console.info(
+    `[ResumeWatcher] Dispatching ${jobs.length} notification(s); loaded inbox threads=${initialThreadCount}`
+  );
+
   let unresolved = await runSidebarNotificationPass(
     jobs,
     senderName,
@@ -74,6 +81,7 @@ export async function dispatchLinkedInNotifications(
     const restoreFilter = await temporarilyClearUnreadFilter();
     try {
       if (restoreFilter) {
+        await waitForConversationListReady();
         unresolved = await runSidebarNotificationPass(
           unresolved,
           senderName,
@@ -83,15 +91,28 @@ export async function dispatchLinkedInNotifications(
         );
       }
 
+      // Final deep lookup fallback via LinkedIn's "Search messages" box before giving up
+      // (or deferring to canonical thread URLs when available).
+      const stillUnresolved: LinkedInNotificationJob[] = [];
       for (const job of unresolved) {
         if (buildLinkedInThreadUrl(job.threadId)) {
           directFallbackJobs.push(job);
           continue;
         }
+        const searchOutcome = await tryNotifyViaInboxSearch(job, senderName);
+        if (searchOutcome === 'not_found') {
+          stillUnresolved.push(job);
+          continue;
+        }
+        results.push(searchOutcome);
+        await onJobResult?.(searchOutcome);
+      }
+
+      for (const job of stillUnresolved) {
         const failedOutcome: NotificationAckRequest = {
           id: job.id,
           status: 'failed',
-          error: 'Conversation not found in loaded LinkedIn inbox'
+          error: 'Conversation not found in loaded LinkedIn inbox or message search'
         };
         results.push(failedOutcome);
         await onJobResult?.(failedOutcome);
@@ -150,6 +171,33 @@ async function processSidebarNotificationJob(
     return { kind: 'not_found' };
   }
 
+  return await notifyInMatchedThreadEl(job, threadEl, senderName);
+}
+
+async function tryNotifyViaInboxSearch(
+  job: LinkedInNotificationJob,
+  senderName: string
+): Promise<NotificationAckRequest | 'not_found'> {
+  const { threadEl, cleanup } = await searchConversationThreadByName(
+    job.candidateName,
+    job.threadId
+  );
+
+  try {
+    if (!threadEl) return 'not_found';
+    const attempt = await notifyInMatchedThreadEl(job, threadEl, senderName);
+    if (attempt.kind === 'ack') return attempt.result;
+    return 'not_found';
+  } finally {
+    await cleanup();
+  }
+}
+
+async function notifyInMatchedThreadEl(
+  job: LinkedInNotificationJob,
+  threadEl: Element,
+  senderName: string
+): Promise<NotificationJobAttempt> {
   const opened = await openConversationThread(threadEl, job.candidateName);
   const verification = verifyActiveThreadForCandidate(job.candidateName, job.threadId);
   if (!opened || !verification.ok) {

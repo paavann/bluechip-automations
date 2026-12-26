@@ -6,6 +6,7 @@ import {
 } from '@bluechip-automations/shared';
 import { randomDelayMs, sleep } from '../../shared/timing.js';
 import type { BackfillDateRangeSpec } from '../../shared/types.js';
+import { findVisibleElement, setNativeInputValue } from './editor.helper.js';
 import { LINKEDIN_SELECTORS } from './selectors.js';
 import {
   extractThreadIdFromMessagingUrl,
@@ -127,12 +128,36 @@ export async function collectRecentThreads(
   return await collectEligibleThreads({ maxAgeDays, unreadOnly, maxResultCount });
 }
 
+function getMessagingMainRoot(): ParentNode {
+  return document.querySelector('main') ?? document;
+}
+
+export async function waitForConversationListReady(timeoutMs = 3500): Promise<number> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const count = getMessagingMainRoot().querySelectorAll(LINKEDIN_SELECTORS.threadItem).length;
+    if (count > 0) return count;
+    await sleep(250);
+  }
+  return getMessagingMainRoot().querySelectorAll(LINKEDIN_SELECTORS.threadItem).length;
+}
+
 function resolveScrollContainer(listEl: HTMLElement | null): HTMLElement | null {
   if (!listEl) return null;
-  if (listEl.scrollHeight > listEl.clientHeight) return listEl;
-  const parent = listEl.parentElement;
-  if (parent && parent.scrollHeight > parent.clientHeight) return parent;
-  return listEl;
+
+  let current: HTMLElement | null = listEl;
+  for (let depth = 0; depth < 6 && current; depth++) {
+    if (current.scrollHeight > current.clientHeight + 2) {
+      return current;
+    }
+    const overflowY = window.getComputedStyle(current).overflowY;
+    if ((overflowY === 'auto' || overflowY === 'scroll') && current.clientHeight > 0) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+
+  return listEl.parentElement ?? listEl;
 }
 
 export interface ActiveThreadVerification {
@@ -396,16 +421,19 @@ export async function findConversationThread(
   if (match) return match;
   if (options.skipScroll) return null;
 
-  // Gently scroll the thread list without reloading the SPA.
-  const listEl = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadList);
+  const listEl = getMessagingMainRoot().querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadList);
   const scrollEl = resolveScrollContainer(listEl);
   if (!scrollEl) {
-    options.onReachedEnd?.();
     return null;
   }
 
   if (scrollEl.scrollHeight <= scrollEl.clientHeight + 2) {
-    options.onReachedEnd?.();
+    const initialCount = getMessagingMainRoot().querySelectorAll(
+      LINKEDIN_SELECTORS.threadItem
+    ).length;
+    if (initialCount > 0) {
+      options.onReachedEnd?.();
+    }
     return null;
   }
 
@@ -414,13 +442,15 @@ export async function findConversationThread(
   for (let i = 0; i < maxScrolls; i++) {
     const prevHeight = scrollEl.scrollHeight;
     scrollEl.scrollTop = scrollEl.scrollHeight;
-    const grew = await waitForScrollGrowth(scrollEl, prevHeight, 1200);
+    const grew = await waitForScrollGrowth(scrollEl, prevHeight, 1600);
     const scrolledMatch = matchThreadInDom(candidateName, threadId, options);
     if (scrolledMatch) return scrolledMatch;
 
     if (!grew) {
       stalledScrolls++;
-      if (stalledScrolls >= 2) {
+      const nearBottom =
+        scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 8;
+      if (stalledScrolls >= 3 && nearBottom) {
         options.onReachedEnd?.();
         break;
       }
@@ -432,12 +462,84 @@ export async function findConversationThread(
   return null;
 }
 
+/**
+ * Fallback lookup via LinkedIn's "Search messages" input when scrolling did not load
+ * a deep historical conversation. Always invoke the returned `cleanup()` callback
+ * in a `finally` block to restore the main inbox list afterward.
+ */
+export async function searchConversationThreadByName(
+  candidateName: string,
+  threadId: string,
+  options: StrictNameMatchOptions = {}
+): Promise<{ threadEl: HTMLElement | null; cleanup: () => Promise<void> }> {
+  const noop = async () => undefined;
+  const searchInput = findVisibleElement(
+    LINKEDIN_SELECTORS.messageSearchInputs,
+    getMessagingMainRoot()
+  );
+  if (!(searchInput instanceof HTMLInputElement)) {
+    return { threadEl: null, cleanup: noop };
+  }
+
+  const baselineCount = getMessagingMainRoot().querySelectorAll(
+    LINKEDIN_SELECTORS.threadItem
+  ).length;
+
+  searchInput.focus();
+  setNativeInputValue(searchInput, candidateName);
+  searchInput.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })
+  );
+  searchInput.dispatchEvent(
+    new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })
+  );
+
+  let found: HTMLElement | null = null;
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < 4500) {
+    found = matchThreadInDom(candidateName, threadId, options);
+    if (found) break;
+    await sleep(250);
+  }
+
+  const cleanup = async () => {
+    const clearBtn = findVisibleElement(
+      LINKEDIN_SELECTORS.messageSearchClearButtons,
+      getMessagingMainRoot()
+    );
+    if (clearBtn) {
+      clearBtn.click();
+    } else if (document.body.contains(searchInput)) {
+      setNativeInputValue(searchInput, '');
+      searchInput.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true })
+      );
+    }
+
+    const restoreStart = Date.now();
+    while (Date.now() - restoreStart < 2500) {
+      const currentCount = getMessagingMainRoot().querySelectorAll(
+        LINKEDIN_SELECTORS.threadItem
+      ).length;
+      if (currentCount >= Math.min(baselineCount, 5)) {
+        break;
+      }
+      await sleep(200);
+    }
+    await sleep(300);
+  };
+
+  return { threadEl: found, cleanup };
+}
+
 function matchThreadInDom(
   candidateName: string,
   threadId: string,
   options: StrictNameMatchOptions
 ): HTMLElement | null {
-  const allThreads = Array.from(document.querySelectorAll<HTMLElement>(LINKEDIN_SELECTORS.threadItem));
+  const allThreads = Array.from(
+    getMessagingMainRoot().querySelectorAll<HTMLElement>(LINKEDIN_SELECTORS.threadItem)
+  );
 
   // Match canonical LinkedIn thread IDs only (never synthetic name-slug fallbacks).
   if (isRealLinkedInThreadId(threadId)) {

@@ -101,3 +101,20 @@ function dispatchEditorEvents(el: HTMLElement, data: string): void {
 
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
+
+export function setNativeInputValue(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string
+): void {
+  const proto =
+    input instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (nativeSetter) {
+    nativeSetter.call(input, value);
+  } else {
+    input.value = value;
+  }
+  dispatchEditorEvents(input, value);
+}
