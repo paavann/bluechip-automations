@@ -12,9 +12,11 @@ import {
 import { sendMessageInActiveThread } from '../dom/message.sender.js';
 import {
   findConversationThread,
+  getActiveThreadIdFromLocation,
   getThreadCandidateName,
   getThreadId,
-  openConversationThread
+  openConversationThread,
+  verifyActiveThreadForCandidate
 } from '../dom/thread.reader.js';
 
 export async function dispatchProposalFollowups(
@@ -71,12 +73,29 @@ async function processSingleFollowupJob(
   job: PendingFollowupJob,
   senderName: string
 ): Promise<FollowupAckRequest | 'not_found'> {
-  const threadEl = await findConversationThread(job.clientName, job.threadId ?? '');
+  const threadEl = await findConversationThread(job.clientName, job.threadId ?? '', {
+    allowInitialSurname: true
+  });
   if (!threadEl) return 'not_found';
 
   const resolvedName = getThreadCandidateName(threadEl) ?? job.clientName;
-  const resolvedThreadId = getThreadId(threadEl, resolvedName);
-  await openConversationThread(threadEl, resolvedName);
+  const fallbackThreadId = getThreadId(threadEl, resolvedName);
+  const opened = await openConversationThread(threadEl, job.clientName, {
+    matchOptions: { allowInitialSurname: true }
+  });
+  const verification = verifyActiveThreadForCandidate(job.clientName, job.threadId ?? undefined, {
+    allowInitialSurname: true
+  });
+  const resolvedThreadId = verification.activeThreadId ?? getActiveThreadIdFromLocation() ?? fallbackThreadId;
+
+  if (!opened || !verification.ok) {
+    return {
+      id: job.id,
+      status: 'failed',
+      threadId: resolvedThreadId,
+      error: `Refused follow-up: ${verification.reason ?? 'Active LinkedIn thread mismatch'}`
+    };
+  }
 
   const inspection = inspectActiveThreadForFollowup(job.followupMessage, senderName);
   if (inspection.hasResume) {

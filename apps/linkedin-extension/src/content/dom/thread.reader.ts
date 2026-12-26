@@ -2,12 +2,18 @@ import {
   isLinkedInTimestampBeforeDate,
   isLinkedInTimestampInRange,
   isLinkedInTimestampWithinMaxAge,
-  namesAreSimilar,
   parseIsoDateOnly
 } from '@bluechip-automations/shared';
 import { randomDelayMs, sleep } from '../../shared/timing.js';
 import type { BackfillDateRangeSpec } from '../../shared/types.js';
 import { LINKEDIN_SELECTORS } from './selectors.js';
+import {
+  extractThreadIdFromMessagingUrl,
+  isExactCandidateNameMatch,
+  isRealLinkedInThreadId,
+  isStrictCandidateThreadMatch,
+  type StrictNameMatchOptions
+} from './thread-match.helper.js';
 
 const DEFAULT_MAX_RECENT_SCROLLS = 3;
 const MAX_BACKFILL_SCROLLS = 80;
@@ -128,12 +134,20 @@ function resolveScrollContainer(listEl: HTMLElement | null): HTMLElement | null 
   return listEl;
 }
 
+export interface ActiveThreadVerification {
+  ok: boolean;
+  actualHeader: string | null;
+  activeThreadId: string | null;
+  reason?: string;
+}
+
 export async function openConversationThread(
   threadEl: Element,
   expectedCandidateName?: string,
-  options: { fast?: boolean } = {}
-): Promise<void> {
+  options: { fast?: boolean; matchOptions?: StrictNameMatchOptions } = {}
+): Promise<boolean> {
   const previousHeader = getActiveThreadHeaderText();
+  const previousUrlId = getActiveThreadIdFromLocation();
   const clickTarget =
     threadEl.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadClickTarget) ??
     (threadEl as HTMLElement);
@@ -141,10 +155,20 @@ export async function openConversationThread(
   clickTarget.scrollIntoView({ block: 'nearest' });
   clickTarget.click();
 
-  await waitForThreadToLoad(expectedCandidateName, previousHeader, options.fast ?? false);
+  const loaded = await waitForThreadToLoad(
+    expectedCandidateName,
+    previousHeader,
+    previousUrlId,
+    options.fast ?? false,
+    options.matchOptions
+  );
+
+  if (expectedCandidateName && !loaded) {
+    return false;
+  }
 
   const msgList = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.messageList);
-  if (!msgList) return;
+  if (!msgList) return loaded;
 
   msgList.scrollTop = msgList.scrollHeight;
   await sleep(options.fast ? randomDelayMs(250, 420) : randomDelayMs(500, 800));
@@ -162,35 +186,112 @@ export async function openConversationThread(
     msgList.scrollTop = msgList.scrollHeight;
     await sleep(options.fast ? randomDelayMs(450, 700) : randomDelayMs(900, 1400));
   }
+
+  return true;
+}
+
+export function getActiveThreadHeaderName(): string | null {
+  const headerEl = document.querySelector(LINKEDIN_SELECTORS.activeThreadHeader);
+  const text = (headerEl?.textContent ?? '').trim().replace(/\s+/g, ' ');
+  return text.length > 0 ? text : null;
+}
+
+export function getActiveThreadIdFromLocation(): string | null {
+  return extractThreadIdFromMessagingUrl(window.location.href);
+}
+
+/**
+ * Verifies that the currently rendered right-hand LinkedIn Messaging pane
+ * genuinely belongs to `expectedCandidateName` (and real `expectedThreadId`, if stored).
+ */
+export function verifyActiveThreadForCandidate(
+  expectedCandidateName: string,
+  expectedThreadId?: string,
+  options: StrictNameMatchOptions = {}
+): ActiveThreadVerification {
+  const actualHeader = getActiveThreadHeaderName();
+  const activeThreadId = getActiveThreadIdFromLocation();
+
+  if (!actualHeader) {
+    return {
+      ok: false,
+      actualHeader: null,
+      activeThreadId,
+      reason: 'Active LinkedIn conversation header could not be read'
+    };
+  }
+
+  if (
+    expectedThreadId &&
+    isRealLinkedInThreadId(expectedThreadId) &&
+    activeThreadId &&
+    activeThreadId !== expectedThreadId
+  ) {
+    return {
+      ok: false,
+      actualHeader,
+      activeThreadId,
+      reason: `Active thread URL ID "${activeThreadId}" did not match expected "${expectedThreadId}"`
+    };
+  }
+
+  if (!isStrictCandidateThreadMatch(actualHeader, expectedCandidateName, options)) {
+    return {
+      ok: false,
+      actualHeader,
+      activeThreadId,
+      reason: `Active thread header "${actualHeader}" does not match "${expectedCandidateName}"`
+    };
+  }
+
+  return { ok: true, actualHeader, activeThreadId };
 }
 
 function getActiveThreadHeaderText(): string {
-  const headerEl = document.querySelector(LINKEDIN_SELECTORS.activeThreadHeader);
-  return (headerEl?.textContent ?? '').trim().toLowerCase();
+  return (getActiveThreadHeaderName() ?? '').toLowerCase();
 }
 
 async function waitForThreadToLoad(
   expectedCandidateName: string | undefined,
   previousHeader: string,
-  fast: boolean
-): Promise<void> {
-  const firstWord = (expectedCandidateName ?? '').trim().toLowerCase().split(/\s+/)[0] ?? '';
+  previousUrlId: string | null,
+  fast: boolean,
+  matchOptions?: StrictNameMatchOptions
+): Promise<boolean> {
   const startedAt = Date.now();
-  const maxWaitMs = fast ? 3200 : 6500;
+  const maxWaitMs = fast ? 3200 : 7500;
 
   while (Date.now() - startedAt < maxWaitMs) {
-    const currentHeader = getActiveThreadHeaderText();
-    const matchedExpected = firstWord.length >= 2 && currentHeader.includes(firstWord);
-    const changedHeader = Boolean(currentHeader && currentHeader !== previousHeader);
+    const currentHeaderName = getActiveThreadHeaderName();
+    const currentHeader = (currentHeaderName ?? '').toLowerCase();
+    const currentUrlId = getActiveThreadIdFromLocation();
 
-    if (matchedExpected || changedHeader) {
-      await sleep(fast ? randomDelayMs(220, 400) : randomDelayMs(750, 1200));
-      return;
+    if (expectedCandidateName) {
+      if (
+        currentHeaderName &&
+        isStrictCandidateThreadMatch(currentHeaderName, expectedCandidateName, matchOptions)
+      ) {
+        await sleep(fast ? randomDelayMs(220, 400) : randomDelayMs(750, 1200));
+        return true;
+      }
+    } else {
+      const urlChanged = Boolean(currentUrlId && currentUrlId !== previousUrlId);
+      const changedHeader = Boolean(currentHeader && currentHeader !== previousHeader);
+      if (urlChanged || changedHeader) {
+        await sleep(fast ? randomDelayMs(220, 400) : randomDelayMs(750, 1200));
+        return true;
+      }
     }
     await sleep(150);
   }
 
   await sleep(fast ? randomDelayMs(300, 500) : randomDelayMs(900, 1400));
+  if (!expectedCandidateName) return true;
+  return isStrictCandidateThreadMatch(
+    getActiveThreadHeaderName(),
+    expectedCandidateName,
+    matchOptions
+  );
 }
 
 async function waitForScrollGrowth(
@@ -216,63 +317,70 @@ function isSidebarLastMessageFromSelf(threadEl: Element): boolean {
 
 export async function findConversationThread(
   candidateName: string,
-  threadId: string
+  threadId: string,
+  options: StrictNameMatchOptions = {}
 ): Promise<HTMLElement | null> {
-  const match = matchThreadInDom(candidateName, threadId);
+  const match = matchThreadInDom(candidateName, threadId, options);
   if (match) return match;
 
-  // Gently scroll the thread list a few times without reloading the SPA.
+  // Gently scroll the thread list without reloading the SPA.
   const listEl = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadList);
   const scrollEl = resolveScrollContainer(listEl);
   if (!scrollEl) return null;
 
-  for (let i = 0; i < 6; i++) {
+  let stalledScrolls = 0;
+  for (let i = 0; i < 20; i++) {
+    const prevHeight = scrollEl.scrollHeight;
     scrollEl.scrollTop = scrollEl.scrollHeight;
-    await sleep(1200);
-    const scrolledMatch = matchThreadInDom(candidateName, threadId);
+    const grew = await waitForScrollGrowth(scrollEl, prevHeight, 1200);
+    const scrolledMatch = matchThreadInDom(candidateName, threadId, options);
     if (scrolledMatch) return scrolledMatch;
+
+    if (!grew) {
+      stalledScrolls++;
+      if (stalledScrolls >= 2) break;
+    } else {
+      stalledScrolls = 0;
+    }
   }
 
   return null;
 }
 
-function matchThreadInDom(candidateName: string, threadId: string): HTMLElement | null {
+function matchThreadInDom(
+  candidateName: string,
+  threadId: string,
+  options: StrictNameMatchOptions
+): HTMLElement | null {
   const allThreads = Array.from(document.querySelectorAll<HTMLElement>(LINKEDIN_SELECTORS.threadItem));
 
+  // Match canonical LinkedIn thread IDs only (never synthetic name-slug fallbacks).
+  if (isRealLinkedInThreadId(threadId)) {
+    for (const el of allThreads) {
+      const elName = getThreadCandidateName(el) ?? '';
+      const elThreadId = getThreadId(el, elName);
+      if (elThreadId === threadId) {
+        return el;
+      }
+    }
+  }
+
+  // Prefer exact normalized full-name equality before token-subset / ordered matches.
   for (const el of allThreads) {
-    const elName = getThreadCandidateName(el) ?? '';
-    const elThreadId = getThreadId(el, elName);
-    if (threadId && elThreadId === threadId) {
+    const elName = getThreadCandidateName(el);
+    if (elName && isExactCandidateNameMatch(elName, candidateName)) {
       return el;
     }
   }
 
   for (const el of allThreads) {
     const elName = getThreadCandidateName(el);
-    if (elName && (isFuzzyNameMatch(elName, candidateName) || namesAreSimilar(elName, candidateName))) {
+    if (elName && isStrictCandidateThreadMatch(elName, candidateName, options)) {
       return el;
     }
   }
 
   return null;
-}
-
-function isFuzzyNameMatch(actualName: string, targetName: string): boolean {
-  const actual = actualName.toLowerCase().trim();
-  const target = targetName.toLowerCase().trim();
-  if (actual === target) return true;
-
-  const targetWords = target.split(/\s+/).filter((w) => w.length >= 3);
-  const actualWords = actual.split(/\s+/).filter((w) => w.length >= 3);
-  if (targetWords.length === 0) return false;
-
-  let matches = 0;
-  for (const tw of targetWords) {
-    if (actualWords.some((aw) => aw === tw || aw.startsWith(tw) || tw.startsWith(aw))) {
-      matches++;
-    }
-  }
-  return matches >= targetWords.length;
 }
 
 export function getThreadCandidateName(threadEl: Element): string | null {

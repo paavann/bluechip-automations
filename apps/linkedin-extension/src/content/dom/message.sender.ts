@@ -3,13 +3,19 @@ import { findVisibleElement, populateEditorElement, readEditorText } from './edi
 import { LINKEDIN_SELECTORS } from './selectors.js';
 
 export async function sendMessageInActiveThread(message: string): Promise<boolean> {
-  const input = findVisibleElement(LINKEDIN_SELECTORS.composerInputs);
+  // Scope strictly to the main Messaging thread pane so open bottom-right overlay chat bubbles
+  // cannot accidentally intercept composers or Send buttons.
+  const activePaneRoot: ParentNode =
+    document.querySelector('.msg-thread') ?? document.querySelector('main') ?? document;
+  const input = findVisibleElement(LINKEDIN_SELECTORS.composerInputs, activePaneRoot);
   if (!input) return false;
 
   await populateEditorElement(input, message);
   await sleep(600);
 
-  const sendBtn = await waitForEnabledSendButton(5000);
+  const formScope: ParentNode =
+    input.closest('form, .msg-form, .msg-thread') ?? activePaneRoot;
+  const sendBtn = await waitForEnabledSendButton(5000, formScope);
   if (sendBtn) {
     sendBtn.click();
     await sleep(1500);
@@ -27,11 +33,14 @@ export async function sendMessageInActiveThread(message: string): Promise<boolea
   return isComposerEmpty(input);
 }
 
-async function waitForEnabledSendButton(timeoutMs: number): Promise<HTMLButtonElement | null> {
+async function waitForEnabledSendButton(
+  timeoutMs: number,
+  root: ParentNode
+): Promise<HTMLButtonElement | null> {
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
     for (const selector of LINKEDIN_SELECTORS.sendButtons) {
-      const btn = document.querySelector<HTMLButtonElement>(selector);
+      const btn = root.querySelector<HTMLButtonElement>(selector);
       if (!btn) continue;
       const disabled = btn.disabled || btn.getAttribute('aria-disabled') === 'true';
       const rect = btn.getBoundingClientRect();
