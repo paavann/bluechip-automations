@@ -65,15 +65,19 @@ function Find-BrowserPath([string[]]$Candidates) {
   return $Candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 }
 
-function Test-BrowserHasExtension([string]$UserDataDir) {
-  if (-not $UserDataDir -or -not (Test-Path $UserDataDir)) { return $false }
+function Find-ExtensionProfile([string]$UserDataDir) {
+  if (-not $UserDataDir -or -not (Test-Path $UserDataDir)) { return $null }
   $prefFiles = Get-ChildItem -Path $UserDataDir -Recurse -Depth 2 -Filter "*Preferences" -ErrorAction SilentlyContinue
   foreach ($f in $prefFiles) {
     if (Select-String -Path $f.FullName -SimpleMatch -Quiet "linkedin-extension" -ErrorAction SilentlyContinue) {
-      return $true
+      return $f.Directory.Name
     }
   }
-  return $false
+  return $null
+}
+
+function Test-BrowserHasExtension([string]$UserDataDir) {
+  return $null -ne (Find-ExtensionProfile $UserDataDir)
 }
 
 function Resolve-TargetBrowser([string]$ConfiguredBrowser) {
@@ -116,6 +120,7 @@ $BrowserDefinitions = @{
   chrome = @{
     DisplayName = "Google Chrome"
     ProcessName = "chrome"
+    UserDataDir = "$env:LOCALAPPDATA\Google\Chrome\User Data"
     Candidates  = @(
       "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
       "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
@@ -125,6 +130,7 @@ $BrowserDefinitions = @{
   edge   = @{
     DisplayName = "Microsoft Edge"
     ProcessName = "msedge"
+    UserDataDir = "$env:LOCALAPPDATA\Microsoft\Edge\User Data"
     Candidates  = @(
       "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
       "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
@@ -234,19 +240,27 @@ try {
     }
 
     $RunningSpec = $Order | Where-Object {
-      Get-Process -Name $BrowserDefinitions[$_].ProcessName -ErrorAction SilentlyContinue
+      Get-Process -Name $BrowserDefinitions[$_].ProcessName -ErrorAction SilentlyContinue |
+        Where-Object { $_.MainWindowHandle -ne 0 }
     } | Select-Object -First 1
 
     if ($RunningSpec) {
       Write-Log "$($BrowserDefinitions[$RunningSpec].DisplayName) is already running."
     } else {
       $Launched = $false
+      $ConfiguredProfile = Get-EnvValue "STARTUP_BROWSER_PROFILE" ""
       foreach ($key in $Order) {
         $spec = $BrowserDefinitions[$key]
         $exe = Find-BrowserPath $spec.Candidates
         if ($exe) {
-          Write-Log "Launching $($spec.DisplayName) ($exe)..."
-          Start-Process -FilePath $exe | Out-Null
+          $ProfileDir = if ($ConfiguredProfile) { $ConfiguredProfile } else { Find-ExtensionProfile $spec.UserDataDir }
+          if ($ProfileDir) {
+            Write-Log "Launching $($spec.DisplayName) ($exe, profile=$ProfileDir)..."
+            Start-Process -FilePath $exe -ArgumentList @("--profile-directory=`"$ProfileDir`"") | Out-Null
+          } else {
+            Write-Log "Launching $($spec.DisplayName) ($exe)..."
+            Start-Process -FilePath $exe | Out-Null
+          }
           $Launched = $true
           break
         }
