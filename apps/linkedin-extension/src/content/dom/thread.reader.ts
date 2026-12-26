@@ -146,8 +146,20 @@ export async function openConversationThread(
   expectedCandidateName?: string,
   options: { fast?: boolean; matchOptions?: StrictNameMatchOptions } = {}
 ): Promise<boolean> {
-  const previousHeader = getActiveThreadHeaderText();
+  const previousHeaderName = getActiveThreadHeaderName();
+  const previousHeader = (previousHeaderName ?? '').toLowerCase();
   const previousUrlId = getActiveThreadIdFromLocation();
+  const wasAlreadyMatchingName = Boolean(
+    expectedCandidateName &&
+      previousHeaderName &&
+      isStrictCandidateThreadMatch(previousHeaderName, expectedCandidateName, options.matchOptions)
+  );
+  const isCardAlreadyActive =
+    threadEl.classList.contains('msg-conversations-container__convo-item--active') ||
+    Boolean(
+      threadEl.querySelector('.msg-conversations-container__convo-item--active, [aria-current="page"]')
+    );
+
   const clickTarget =
     threadEl.querySelector<HTMLElement>(LINKEDIN_SELECTORS.threadClickTarget) ??
     (threadEl as HTMLElement);
@@ -155,39 +167,43 @@ export async function openConversationThread(
   clickTarget.scrollIntoView({ block: 'nearest' });
   clickTarget.click();
 
-  const loaded = await waitForThreadToLoad(
+  const loaded = await waitForThreadToLoad({
     expectedCandidateName,
     previousHeader,
     previousUrlId,
-    options.fast ?? false,
-    options.matchOptions
-  );
+    requireUrlChange: Boolean(wasAlreadyMatchingName && !isCardAlreadyActive && previousUrlId),
+    fast: options.fast ?? false,
+    matchOptions: options.matchOptions
+  });
 
   if (expectedCandidateName && !loaded) {
     return false;
   }
 
-  const msgList = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.messageList);
-  if (!msgList) return loaded;
-
-  msgList.scrollTop = msgList.scrollHeight;
-  await sleep(options.fast ? randomDelayMs(250, 420) : randomDelayMs(500, 800));
-
-  const hasVisibleAttachment = Boolean(
-    msgList.querySelector(
-      `${LINKEDIN_SELECTORS.primaryAttachmentButton}, ${LINKEDIN_SELECTORS.attachmentFilename}, ${LINKEDIN_SELECTORS.fallbackAttachmentTriggers}`
-    )
-  );
-  const isLongThread = msgList.scrollHeight > msgList.clientHeight * 1.4;
-  if (!hasVisibleAttachment && (!options.fast || isLongThread)) {
-    // Scroll slightly up then to bottom so LinkedIn renders older lazy attachment cards.
-    msgList.scrollTop = Math.max(0, msgList.scrollTop - 400);
-    await sleep(options.fast ? 250 : 400);
-    msgList.scrollTop = msgList.scrollHeight;
-    await sleep(options.fast ? randomDelayMs(450, 700) : randomDelayMs(900, 1400));
-  }
-
+  await scrollActiveMessageListToBottom(options.fast ?? false);
   return true;
+}
+
+/**
+ * Waits for a directly navigated `/messaging/thread/<id>/` page to finish rendering
+ * its active header and message list, then returns strict verification result.
+ */
+export async function waitForDirectThreadReady(
+  expectedCandidateName: string,
+  expectedThreadId: string,
+  timeoutMs = 9000
+): Promise<ActiveThreadVerification> {
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    const check = verifyActiveThreadForCandidate(expectedCandidateName, expectedThreadId);
+    if (check.ok) {
+      await sleep(randomDelayMs(600, 1000));
+      await scrollActiveMessageListToBottom(false);
+      return verifyActiveThreadForCandidate(expectedCandidateName, expectedThreadId);
+    }
+    await sleep(250);
+  }
+  return verifyActiveThreadForCandidate(expectedCandidateName, expectedThreadId);
 }
 
 export function getActiveThreadHeaderName(): string | null {
@@ -196,8 +212,46 @@ export function getActiveThreadHeaderName(): string | null {
   return text.length > 0 ? text : null;
 }
 
+export function getActiveThreadProfileUrl(): string | null {
+  const root: ParentNode = document.querySelector('.msg-thread, main') ?? document;
+  const link = root.querySelector<HTMLAnchorElement>(
+    'a.msg-thread__link-to-profile[href*="/in/"], a[href*="linkedin.com/in/"]'
+  );
+  if (!link?.href) return null;
+  try {
+    const parsed = new URL(link.href);
+    parsed.search = '';
+    parsed.hash = '';
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 export function getActiveThreadIdFromLocation(): string | null {
   return extractThreadIdFromMessagingUrl(window.location.href);
+}
+
+async function scrollActiveMessageListToBottom(fast: boolean): Promise<void> {
+  const msgList = document.querySelector<HTMLElement>(LINKEDIN_SELECTORS.messageList);
+  if (!msgList) return;
+
+  msgList.scrollTop = msgList.scrollHeight;
+  await sleep(fast ? randomDelayMs(250, 420) : randomDelayMs(500, 800));
+
+  const hasVisibleAttachment = Boolean(
+    msgList.querySelector(
+      `${LINKEDIN_SELECTORS.primaryAttachmentButton}, ${LINKEDIN_SELECTORS.attachmentFilename}, ${LINKEDIN_SELECTORS.fallbackAttachmentTriggers}`
+    )
+  );
+  const isLongThread = msgList.scrollHeight > msgList.clientHeight * 1.4;
+  if (!hasVisibleAttachment && (!fast || isLongThread)) {
+    // Scroll slightly up then to bottom so LinkedIn renders older lazy attachment cards.
+    msgList.scrollTop = Math.max(0, msgList.scrollTop - 400);
+    await sleep(fast ? 250 : 400);
+    msgList.scrollTop = msgList.scrollHeight;
+    await sleep(fast ? randomDelayMs(450, 700) : randomDelayMs(900, 1400));
+  }
 }
 
 /**
@@ -251,46 +305,57 @@ function getActiveThreadHeaderText(): string {
   return (getActiveThreadHeaderName() ?? '').toLowerCase();
 }
 
-async function waitForThreadToLoad(
-  expectedCandidateName: string | undefined,
-  previousHeader: string,
-  previousUrlId: string | null,
-  fast: boolean,
-  matchOptions?: StrictNameMatchOptions
-): Promise<boolean> {
+async function waitForThreadToLoad(opts: {
+  expectedCandidateName: string | undefined;
+  previousHeader: string;
+  previousUrlId: string | null;
+  requireUrlChange: boolean;
+  fast: boolean;
+  matchOptions?: StrictNameMatchOptions;
+}): Promise<boolean> {
   const startedAt = Date.now();
-  const maxWaitMs = fast ? 3200 : 7500;
+  const maxWaitMs = opts.fast ? 3200 : 7500;
+  let sawUrlChange = !opts.requireUrlChange;
 
   while (Date.now() - startedAt < maxWaitMs) {
     const currentHeaderName = getActiveThreadHeaderName();
     const currentHeader = (currentHeaderName ?? '').toLowerCase();
     const currentUrlId = getActiveThreadIdFromLocation();
 
-    if (expectedCandidateName) {
+    if (currentUrlId && opts.previousUrlId && currentUrlId !== opts.previousUrlId) {
+      sawUrlChange = true;
+    }
+
+    if (opts.expectedCandidateName) {
       if (
+        (sawUrlChange || Date.now() - startedAt >= 1200) &&
         currentHeaderName &&
-        isStrictCandidateThreadMatch(currentHeaderName, expectedCandidateName, matchOptions)
+        isStrictCandidateThreadMatch(
+          currentHeaderName,
+          opts.expectedCandidateName,
+          opts.matchOptions
+        )
       ) {
-        await sleep(fast ? randomDelayMs(220, 400) : randomDelayMs(750, 1200));
+        await sleep(opts.fast ? randomDelayMs(220, 400) : randomDelayMs(750, 1200));
         return true;
       }
     } else {
-      const urlChanged = Boolean(currentUrlId && currentUrlId !== previousUrlId);
-      const changedHeader = Boolean(currentHeader && currentHeader !== previousHeader);
+      const urlChanged = Boolean(currentUrlId && currentUrlId !== opts.previousUrlId);
+      const changedHeader = Boolean(currentHeader && currentHeader !== opts.previousHeader);
       if (urlChanged || changedHeader) {
-        await sleep(fast ? randomDelayMs(220, 400) : randomDelayMs(750, 1200));
+        await sleep(opts.fast ? randomDelayMs(220, 400) : randomDelayMs(750, 1200));
         return true;
       }
     }
     await sleep(150);
   }
 
-  await sleep(fast ? randomDelayMs(300, 500) : randomDelayMs(900, 1400));
-  if (!expectedCandidateName) return true;
+  await sleep(opts.fast ? randomDelayMs(300, 500) : randomDelayMs(900, 1400));
+  if (!opts.expectedCandidateName) return true;
   return isStrictCandidateThreadMatch(
     getActiveThreadHeaderName(),
-    expectedCandidateName,
-    matchOptions
+    opts.expectedCandidateName,
+    opts.matchOptions
   );
 }
 

@@ -15,11 +15,14 @@ import {
 } from '../dom/attachment.reader.js';
 import { temporarilyClearUnreadFilter } from '../dom/followup.reader.js';
 import { inspectActiveThreadMessages } from '../dom/thread-messages.reader.js';
+import { isRealLinkedInThreadId } from '../dom/thread-match.helper.js';
 import {
   collectEligibleThreads,
+  getActiveThreadProfileUrl,
   getThreadCandidateName,
   getThreadId,
-  openConversationThread
+  openConversationThread,
+  verifyActiveThreadForCandidate
 } from '../dom/thread.reader.js';
 
 export async function scanMessagingInbox(
@@ -73,7 +76,7 @@ export async function scanMessagingInbox(
       }
 
       const validName = candidateName as string;
-      const threadId = getThreadId(threadEl, validName);
+      const legacyThreadId = getThreadId(threadEl, validName);
 
       scannedThreads++;
       if (dateRange?.jobId && (scannedThreads === 1 || scannedThreads % 5 === 0)) {
@@ -86,7 +89,20 @@ export async function scanMessagingInbox(
           currentCandidate: validName
         });
       }
-      await openConversationThread(threadEl, validName, { fast: Boolean(dateRange) });
+      const opened = await openConversationThread(threadEl, validName, { fast: Boolean(dateRange) });
+      const verification = verifyActiveThreadForCandidate(validName);
+      if (!opened || !verification.ok) {
+        console.warn(
+          `[ResumeWatcher] ${validName}: skipped because active thread could not be verified (${verification.reason ?? 'load mismatch'})`
+        );
+        skippedCount++;
+        continue;
+      }
+
+      const threadId = isRealLinkedInThreadId(legacyThreadId)
+        ? legacyThreadId
+        : (verification.activeThreadId ?? legacyThreadId);
+      const profileUrl = getActiveThreadProfileUrl();
 
       const attachments = findAttachmentsInActiveThread();
       console.info(`[ResumeWatcher] ${validName}: found ${attachments.length} attachment(s)`);
@@ -109,17 +125,27 @@ export async function scanMessagingInbox(
         continue;
       }
 
-      const candidateKeys = attachments.map((att) =>
+      const canonicalKeys = attachments.map((att) =>
         buildResumeDedupKey(validName, att.fileName, threadId)
       );
-      await syncKnownProcessedKeys(candidateKeys, processedSet);
+      const legacyKeys =
+        threadId !== legacyThreadId
+          ? attachments.map((att) => buildResumeDedupKey(validName, att.fileName, legacyThreadId))
+          : [];
+      await syncKnownProcessedKeys([...canonicalKeys, ...legacyKeys], processedSet);
 
       for (let i = attachments.length - 1; i >= 0; i--) {
         const att = attachments[i];
         if (!att) continue;
 
         const dedupKey = buildResumeDedupKey(validName, att.fileName, threadId);
-        if (processedSet.has(dedupKey)) {
+        const legacyDedupKey =
+          threadId !== legacyThreadId
+            ? buildResumeDedupKey(validName, att.fileName, legacyThreadId)
+            : undefined;
+
+        if (processedSet.has(dedupKey) || (legacyDedupKey && processedSet.has(legacyDedupKey))) {
+          processedSet.add(dedupKey);
           skippedCount++;
           continue;
         }
@@ -136,6 +162,8 @@ export async function scanMessagingInbox(
           candidateName: validName,
           threadId,
           dedupKey,
+          ...(legacyDedupKey ? { alternateDedupKeys: [legacyDedupKey] } : {}),
+          ...(profileUrl ? { profileUrl } : {}),
           fileName: att.fileName,
           mimeType: extracted.mimeType || att.mimeType,
           fileSizeBytes: extracted.sizeBytes ?? 0,
