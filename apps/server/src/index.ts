@@ -40,7 +40,7 @@ function bootstrap(): void {
   const proposalService = new ProposalService(config.proposals, stateRepository, logger);
   const healthHandler = createHealthHandler(config.extensionVersion, stateRepository);
   const resumeController = new ResumeController(resumePipeline);
-  const notificationController = new NotificationController(stateRepository, sentWatcher);
+  const notificationController = new NotificationController(stateRepository, sentWatcher, logger);
   const backfillController = new BackfillController(stateRepository, logger);
   const proposalController = new ProposalController(proposalService);
 

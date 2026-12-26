@@ -51,6 +51,7 @@ export interface StateRepository {
   recordProcessedResume(entry: ProcessedResumeRecord): Promise<void>;
   listProcessedResumes(): Promise<ProcessedResumeRecord[]>;
   upsertJob(job: LinkedInNotificationJob): Promise<void>;
+  getJobById(id: string): Promise<LinkedInNotificationJob | null>;
   listJobs(): Promise<LinkedInNotificationJob[]>;
   listJobsByStatus(status: CandidateWorkflowStatus): Promise<LinkedInNotificationJob[]>;
   updateJobStatus(
@@ -127,6 +128,11 @@ export class JsonStateRepository implements StateRepository {
       state.jobs.push(job);
     }
     this.writeSnapshot(state);
+  }
+
+  async getJobById(id: string): Promise<LinkedInNotificationJob | null> {
+    const state = this.readSnapshot();
+    return state.jobs.find((item) => item.id === id) ?? null;
   }
 
   async listJobs(): Promise<LinkedInNotificationJob[]> {
